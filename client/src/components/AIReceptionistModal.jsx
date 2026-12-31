@@ -1,294 +1,397 @@
-import { useState, useRef, useEffect } from 'react';
-import { Mic, X } from 'lucide-react';
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { Mic, MicOff, Volume2, VolumeX, X, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
 import apiClient from '../api/apiClient';
 import { startDeepgramCapture, stopDeepgramCapture } from '../utils/deepgram';
+import { CALM_EASE } from './landing/motionConfig';
 
 function AIReceptionistModal({ isOpen, onClose, doctor }) {
-    const doctorId = doctor?._id;
-    const doctorName = doctor?.user?.name;
-    const [listening, setListening] = useState(false);
-    const [transcript, setTranscript] = useState('');
-    const [aiMessage, setAiMessage] = useState('');
-    const [messages, setMessages] = useState([]);
-    const [mute, setMute] = useState(false);
-    const [conversationActive, setConversationActive] = useState(true);
-    const recognitionRef = useRef(null);
-    const messagesEndRef = useRef(null);
-    const audioPlayerRef = useRef(null);
+  const doctorId = doctor?._id;
+  const doctorName = doctor?.user?.name;
 
-    // ─── ElevenLabs Audio Playback ───
-    const playElevenLabsAudio = (base64Audio) => {
-        // Stop previous audio
-        if (audioPlayerRef.current) {
-            audioPlayerRef.current.pause();
-            audioPlayerRef.current = null;
-        }
+  const [listening, setListening] = useState(false);
+  const [thinking, setThinking] = useState(false);
+  const [messages, setMessages] = useState([]);
+  const [mute, setMute] = useState(false);
+  const [conversationActive, setConversationActive] = useState(true);
 
-        if (mute || !base64Audio) {
-            // If muted or no audio, auto-start listening after a delay
-            setTimeout(() => startListening(), 1000);
-            return;
-        }
+  const recognitionRef = useRef(null);
+  const messagesEndRef = useRef(null);
+  const audioPlayerRef = useRef(null);
+  const timerRef = useRef(null);
+  const conversationActiveRef = useRef(true);
+  const muteRef = useRef(false);
+  const isOpenRef = useRef(isOpen);
 
-        try {
-            const audioBlob = new Blob(
-                [Uint8Array.from(atob(base64Audio), c => c.charCodeAt(0))],
-                { type: "audio/mpeg" }
-            );
-            const audioUrl = URL.createObjectURL(audioBlob);
-            const audioPlayer = new Audio(audioUrl);
-            audioPlayerRef.current = audioPlayer;
+  useEffect(() => {
+    conversationActiveRef.current = conversationActive;
+  }, [conversationActive]);
 
-            audioPlayer.onended = () => {
-                URL.revokeObjectURL(audioUrl);
-                audioPlayerRef.current = null;
-                setTimeout(() => startListening(), 1000);
-            };
+  useEffect(() => {
+    muteRef.current = mute;
+  }, [mute]);
 
-            audioPlayer.play().catch(err => {
-                console.error("Audio play failed:", err);
-                setTimeout(() => startListening(), 1000);
-            });
-        } catch (err) {
-            console.error("ElevenLabs audio decode error:", err);
-            setTimeout(() => startListening(), 1000);
-        }
-    };
+  useEffect(() => {
+    isOpenRef.current = isOpen;
+  }, [isOpen]);
 
-    // Cleanup deepgram on close
-    useEffect(() => {
-        if (!isOpen) {
-            setListening(false);
-            setTranscript('');
-            setMessages([]);
-            setConversationActive(true);
-            
-            if (recognitionRef.current) {
-                stopDeepgramCapture(recognitionRef.current);
-                recognitionRef.current = null;
-            }
-        } else {
-            setConversationActive(true);
-            const initialGreeting = "Hello, you have reached the clinic. How can I assist you today?";
-            setMessages([{ role: "ai", text: initialGreeting }]);
-            // No ElevenLabs audio for initial greeting (no API call), just auto-listen
-            setTimeout(() => startListening(), 2000);
-        }
+  const stopAudio = useCallback(() => {
+    if (audioPlayerRef.current) {
+      audioPlayerRef.current.pause();
+      audioPlayerRef.current = null;
+    }
+  }, []);
 
-        return () => {
-            if (recognitionRef.current) {
-                stopDeepgramCapture(recognitionRef.current);
-                recognitionRef.current = null;
-            }
+  const clearScheduledListen = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  const stopRecognition = useCallback(() => {
+    if (recognitionRef.current) {
+      stopDeepgramCapture(recognitionRef.current);
+      recognitionRef.current = null;
+    }
+    setListening(false);
+  }, []);
+
+  const startListeningRef = useRef(null);
+
+  const scheduleNextListen = useCallback((delayMs = 900) => {
+    clearScheduledListen();
+    timerRef.current = setTimeout(() => {
+      if (isOpenRef.current && conversationActiveRef.current) {
+        startListeningRef.current?.();
+      }
+    }, delayMs);
+  }, [clearScheduledListen]);
+
+  const playAudio = useCallback(
+    (base64Audio) => {
+      stopAudio();
+
+      if (muteRef.current || !base64Audio) {
+        scheduleNextListen(900);
+        return;
+      }
+
+      try {
+        const audioBlob = new Blob(
+          [Uint8Array.from(atob(base64Audio), (c) => c.charCodeAt(0))],
+          { type: 'audio/mpeg' }
+        );
+        const audioUrl = URL.createObjectURL(audioBlob);
+        const audioPlayer = new Audio(audioUrl);
+        audioPlayerRef.current = audioPlayer;
+
+        audioPlayer.onended = () => {
+          URL.revokeObjectURL(audioUrl);
+          audioPlayerRef.current = null;
+          scheduleNextListen(800);
         };
-    }, [isOpen]);
 
-    useEffect(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, [messages, transcript]);
+        audioPlayer.play().catch(() => {
+          URL.revokeObjectURL(audioUrl);
+          audioPlayerRef.current = null;
+          scheduleNextListen(900);
+        });
+      } catch {
+        scheduleNextListen(900);
+      }
+    },
+    [stopAudio, scheduleNextListen]
+  );
 
-    const handleUserTranscript = async (text) => {
-        setTranscript(text);
-        setListening(false);
-        setMessages(prev => [...prev, { role: "user", text }]);
+  const handleUserTranscript = useCallback(
+    async (text) => {
+      const cleaned = text?.trim();
+      if (!cleaned) return;
 
-        if (recognitionRef.current) {
-            stopDeepgramCapture(recognitionRef.current);
-            recognitionRef.current = null;
+      stopRecognition();
+      setMessages((prev) => [...prev, { role: 'user', text: cleaned }]);
+      setThinking(true);
+
+      try {
+        const response = await apiClient.post('/ai-receptionist/chat', {
+          message: cleaned,
+          doctorId,
+        });
+
+        const { message: aiMsg, audio, type } = response.data || {};
+        if (type === 'BOOKING_CONFIRMED') {
+          if (aiMsg) setMessages((prev) => [...prev, { role: 'ai', text: aiMsg }]);
+          setConversationActive(false);
+          conversationActiveRef.current = false;
+          if (!muteRef.current && audio) playAudio(audio);
+        } else if (aiMsg) {
+          setMessages((prev) => [...prev, { role: 'ai', text: aiMsg }]);
+          playAudio(audio);
         }
+      } catch (err) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: 'error',
+            text:
+              err.response?.data?.message ||
+              'Sorry, I could not reach the clinic receptionist service. Please try speaking again.',
+          },
+        ]);
+      } finally {
+        setThinking(false);
+      }
+    },
+    [doctorId, playAudio, stopRecognition]
+  );
 
-        try {
-            const response = await apiClient.post('/ai-receptionist/chat', {
-                message: text,
-                doctorId,
-            });
-            console.log('AI receptionist response:', response.data);
+  const startListening = useCallback(() => {
+    if (!isOpenRef.current || !conversationActiveRef.current) return;
+    stopRecognition();
 
-            const { message: aiMsg, audio } = response.data;
-            
-            if (response.data.type === "BOOKING_CONFIRMED") {
-                setAiMessage(aiMsg);
-                setMessages(prev => [...prev, { role: "ai", text: aiMsg }]);
-                setListening(false);
-                setConversationActive(false);
-                playElevenLabsAudio(audio);
-            } else if (aiMsg) {
-                setAiMessage(aiMsg);
-                setMessages(prev => [...prev, { role: "ai", text: aiMsg }]);
-                playElevenLabsAudio(audio);
-            }
-        } catch (err) {
-            console.error('AI receptionist API error:', err);
-        }
+    try {
+      setListening(true);
+      recognitionRef.current = startDeepgramCapture(handleUserTranscript);
+    } catch {
+      setListening(false);
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'error',
+          text: 'Microphone access could not be started. Please check browser permissions.',
+        },
+      ]);
+    }
+  }, [handleUserTranscript, stopRecognition]);
+
+  useEffect(() => {
+    startListeningRef.current = startListening;
+  }, [startListening]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      clearScheduledListen();
+      stopRecognition();
+      stopAudio();
+      setThinking(false);
+      setMessages([]);
+      setConversationActive(true);
+      return undefined;
+    }
+
+    setConversationActive(true);
+    conversationActiveRef.current = true;
+    setMessages([
+      {
+        role: 'ai',
+        text: doctorName
+          ? `Hello, you have reached the desk for Dr. ${doctorName}. How can I help you today?`
+          : 'Hello, you have reached the clinic desk. How can I assist you today?',
+      },
+    ]);
+    scheduleNextListen(1400);
+
+    return () => {
+      clearScheduledListen();
+      stopRecognition();
+      stopAudio();
     };
+  }, [isOpen, doctorName, clearScheduledListen, stopRecognition, stopAudio, scheduleNextListen]);
 
-    const startListening = () => {
-        if (!conversationActive) return;
-        
-        // Stop any existing session
-        if (recognitionRef.current) {
-            stopDeepgramCapture(recognitionRef.current);
-        }
-
-        setTranscript('');
-        setListening(true);
-        recognitionRef.current = startDeepgramCapture(handleUserTranscript);
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') onClose();
     };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, onClose]);
 
-    if (!isOpen) return null;
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, thinking]);
 
-    return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
-            {/* Overlay */}
-            <div
-                className="absolute inset-0 bg-black/50 backdrop-blur-sm"
-                onClick={onClose}
-            />
+  const handleToggleMute = () => {
+    setMute((prev) => {
+      const next = !prev;
+      if (next) stopAudio();
+      return next;
+    });
+  };
 
-            {/* Modal */}
-            <div className="relative bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 p-6 z-10">
-                {/* Close icon */}
+  const handleClose = () => {
+    clearScheduledListen();
+    stopRecognition();
+    stopAudio();
+    onClose();
+  };
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-0 bg-ink/35 backdrop-blur-[2px]"
+            onClick={handleClose}
+          />
+
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="receptionist-title"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            transition={{ duration: 0.22, ease: CALM_EASE }}
+            className="relative bg-surface border border-border rounded-2xl shadow-float w-full max-w-md overflow-hidden z-10 flex flex-col max-h-[90vh]"
+          >
+            {/* Header */}
+            <div className="px-5 py-4 border-b border-border bg-canvas/60 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-lg bg-sage-wash border border-sage-soft text-sage flex items-center justify-center shrink-0">
+                  <Mic className="w-4 h-4" strokeWidth={1.8} />
+                </span>
+                <div className="min-w-0">
+                  <h2 id="receptionist-title" className="text-sm font-semibold text-ink">
+                    Voice Receptionist
+                  </h2>
+                  <p className="text-xs text-ink-muted truncate">
+                    {doctorName ? `Desk for Dr. ${doctorName}` : 'Automated booking assistant'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
                 <button
-                    onClick={onClose}
-                    className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 transition-colors"
+                  type="button"
+                  onClick={handleToggleMute}
+                  aria-label={mute ? 'Unmute audio' : 'Mute audio'}
+                  className="p-2 rounded-lg border border-border bg-surface text-ink-secondary hover:text-ink hover:bg-mist transition-colors"
                 >
-                    <X className="w-5 h-5" />
+                  {mute ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                 </button>
-
-                {/* Title and Mute Toggle */}
-                <div className="flex justify-between items-center mb-4 mt-2">
-                    <h2 className="text-xl font-bold text-gray-800">
-                        🎤 AI Receptionist
-                    </h2>
-                    <button
-                        onClick={() => {
-                            if (!mute) window.speechSynthesis.cancel();
-                            setMute(!mute);
-                        }}
-                        className="text-sm px-3 py-1 bg-gray-100 rounded hover:bg-gray-200 transition-colors text-gray-700 font-medium flex items-center gap-1"
-                    >
-                        {mute ? "🔇 Unmute" : "🔊 Mute"}
-                    </button>
-                </div>
-
-                {/* Doctor context */}
-                {doctor && (
-                    <p className="text-sm text-gray-500 mb-4">
-                        Speaking with receptionist for{' '}
-                        <span className="font-medium text-gray-700">
-                            Dr. {doctor.user?.name || 'Unknown'}
-                        </span>
-                    </p>
-                )}
-
-                {/* Mic icon + instruction */}
-                <div className="flex flex-col items-center py-6">
-                    <div
-                        className={`w-16 h-16 rounded-full flex items-center justify-center mb-4 transition-colors ${
-                            listening
-                                ? 'bg-red-100 animate-pulse'
-                                : 'bg-blue-50'
-                        }`}
-                    >
-                        <Mic
-                            className={`w-8 h-8 ${
-                                listening ? 'text-red-500' : 'text-blue-600'
-                            }`}
-                        />
-                    </div>
-                    <p className="text-gray-700 text-center font-medium">
-                        {listening
-                            ? 'Listening… speak now'
-                            : 'Click the button and tell me how I can help you.'}
-                    </p>
-                </div>
-
-                {/* Chat Messages Display */}
-                <div className="flex flex-col gap-3 my-4 overflow-y-auto max-h-60 p-2 border-t border-b border-gray-100">
-                    {messages.map((msg, index) => (
-                        <div key={index} className={msg.role === "user" ? "text-right" : "text-left"}>
-                            <div className={`inline-block p-2.5 rounded-lg text-sm max-w-[85%] ${
-                                msg.role === "user" 
-                                    ? "bg-blue-600 text-white rounded-br-none" 
-                                    : "bg-gray-100 text-gray-800 rounded-bl-none"
-                            }`}>
-                                {msg.role === "ai" && "🤖 "}
-                                {msg.text}
-                            </div>
-                        </div>
-                    ))}
-                    <div ref={messagesEndRef} />
-                </div>
-
-                {/* Example prompts */}
-                <div className="bg-gray-50 rounded-lg p-4 mb-6">
-                    <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
-                        Examples
-                    </p>
-                    <ul className="space-y-1.5 text-sm text-gray-600">
-                        <li>• Book appointment with Dr Sumeet tomorrow</li>
-                        <li>• What time is doctor available?</li>
-                        <li>• Cancel my appointment</li>
-                    </ul>
-                </div>
-
-                {/* Action buttons */}
-                <div className="flex flex-col gap-2">
-                    {listening ? (
-                        <button
-                            onClick={() => {
-                                if (recognitionRef.current) {
-                                    stopDeepgramCapture(recognitionRef.current);
-                                    recognitionRef.current = null;
-                                }
-                                if (audioPlayerRef.current) {
-                                    audioPlayerRef.current.pause();
-                                    audioPlayerRef.current = null;
-                                }
-                                setListening(false);
-                            }}
-                            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg transition-colors bg-red-500 text-white hover:bg-red-600"
-                        >
-                            <X className="w-4 h-4" />
-                            Stop Conversation
-                        </button>
-                    ) : (
-                        <button
-                            onClick={startListening}
-                            disabled={!conversationActive}
-                            className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg transition-colors ${
-                                !conversationActive 
-                                    ? 'bg-gray-200 text-gray-500 cursor-not-allowed' 
-                                    : 'bg-blue-600 text-white hover:bg-blue-700'
-                            }`}
-                        >
-                            <Mic className="w-4 h-4" />
-                            Start Speaking
-                        </button>
-                    )}
-                    
-                    {!conversationActive && (
-                        <p className="text-center text-sm font-medium text-green-600 mt-1">
-                            Conversation ended. Appointment booked.
-                        </p>
-                    )}
-                    
-                    <button
-                        onClick={() => {
-                            if (audioPlayerRef.current) {
-                                audioPlayerRef.current.pause();
-                                audioPlayerRef.current = null;
-                            }
-                            onClose();
-                        }}
-                        className="w-full px-4 py-2.5 border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 transition-colors"
-                    >
-                        Close
-                    </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  aria-label="Close receptionist modal"
+                  className="p-2 rounded-lg text-ink-muted hover:text-ink hover:bg-mist transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
+
+            {/* Voice Status */}
+            <div className="py-5 px-5 flex flex-col items-center text-center border-b border-border/80">
+              <div
+                className={`w-14 h-14 rounded-full border flex items-center justify-center mb-3 transition-colors ${
+                  listening
+                    ? 'bg-[#fdf1f0] border-[#ecc9c6] text-[#9b2c2c]'
+                    : thinking
+                      ? 'bg-blue-wash border-clinical-soft text-clinical'
+                      : 'bg-sage-wash border-sage-soft text-sage'
+                }`}
+              >
+                {thinking ? (
+                  <Loader2 className="w-6 h-6 animate-spin" />
+                ) : listening ? (
+                  <Mic className="w-6 h-6" />
+                ) : (
+                  <MicOff className="w-6 h-6" />
+                )}
+              </div>
+              <p className="text-sm font-medium text-ink">
+                {!conversationActive
+                  ? 'Appointment confirmed.'
+                  : thinking
+                    ? 'Checking availability...'
+                    : listening
+                      ? 'Listening — speak when ready'
+                      : 'Tap below to start speaking'}
+              </p>
+            </div>
+
+            {/* Transcript */}
+            <div data-lenis-prevent className="flex-1 overflow-y-auto px-5 py-4 space-y-3 min-h-[160px] max-h-60 bg-canvas/40">
+              {messages.map((msg, index) => (
+                <div
+                  key={`${msg.role}-${index}`}
+                  className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                >
+                  <div
+                    className={`px-3.5 py-2.5 rounded-xl text-sm max-w-[85%] leading-relaxed ${
+                      msg.role === 'user'
+                        ? 'bg-clinical text-white rounded-br-sm'
+                        : msg.role === 'error'
+                          ? 'bg-[#fdf1f0] border border-[#ecc9c6] text-[#9b2c2c] flex items-start gap-2'
+                          : 'bg-surface border border-border text-ink rounded-bl-sm'
+                    }`}
+                  >
+                    {msg.role === 'error' && <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />}
+                    <span>{msg.text}</span>
+                  </div>
+                </div>
+              ))}
+              <div ref={messagesEndRef} />
+            </div>
+
+            {/* Prompts */}
+            <div className="px-5 py-3 border-t border-border/80 bg-canvas text-xs text-ink-muted">
+              <span className="font-semibold text-ink-secondary">Try saying: </span>
+              “{doctorName ? `Book an appointment with Dr. ${doctorName} tomorrow` : 'Book an appointment tomorrow'}”
+            </div>
+
+            {/* Footer Controls */}
+            <div className="px-5 py-4 border-t border-border bg-surface flex items-center gap-2.5">
+              {listening ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearScheduledListen();
+                    stopRecognition();
+                    stopAudio();
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#b33832] text-white text-sm font-medium hover:bg-[#992d28] transition-colors"
+                >
+                  <MicOff className="w-4 h-4" />
+                  Stop Listening
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={startListening}
+                  disabled={!conversationActive || thinking}
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-clinical text-white text-sm font-medium hover:bg-clinical-hover transition-colors disabled:bg-border-strong disabled:cursor-not-allowed"
+                >
+                  <Mic className="w-4 h-4" />
+                  Start Speaking
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleClose}
+                className="px-4 py-2.5 rounded-lg border border-border-strong bg-surface text-sm font-medium text-ink hover:bg-mist transition-colors"
+              >
+                Close
+              </button>
+            </div>
+
+            {!conversationActive && (
+              <div className="px-5 pb-4 bg-surface flex items-center justify-center gap-1.5 text-xs font-medium text-sage">
+                <CheckCircle2 className="w-4 h-4" />
+                Conversation completed — your booking is confirmed.
+              </div>
+            )}
+          </motion.div>
         </div>
-    );
+      )}
+    </AnimatePresence>
+  );
 }
 
 export default AIReceptionistModal;

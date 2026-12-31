@@ -1,64 +1,109 @@
-import { Star } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { REVEAL_VARIANTS, STAGGER_CONTAINER, STAGGER_ITEM, VIEWPORT_ONCE } from './motionConfig';
+
+const PERSPECTIVES = [
+  {
+    quote:
+      'Checking my token from home made a difficult morning easier. I only left once the queue moved close to my number.',
+    label: 'Sample Patient View',
+    context: 'Outpatient visit',
+    initials: 'SP',
+    tone: 'clinical',
+  },
+  {
+    quote:
+      'Having the lobby TV screen match the doctor’s queue cuts down on constant wait-time check-ins at the front desk.',
+    label: 'Sample Clinic Coordinator',
+    context: 'Front desk workflow',
+    initials: 'CC',
+    tone: 'sage',
+  },
+  {
+    quote:
+      'Keeping my children’s scheduled appointments and past prescriptions under one account saves time before every follow-up.',
+    label: 'Sample Parent View',
+    context: 'Family scheduling',
+    initials: 'PV',
+    tone: 'clinical',
+  },
+];
 
 const Testimonials = () => {
-    const reviews = [
-        {
-            name: "Sarah Jenkins",
-            role: "Patient",
-            text: "The live token tracking is a lifesaver. I checked the screen from my phone and arrived exactly when my number was called. Zero waiting room anxiety!",
-            avatar: "bg-blue-100 text-blue-700"
-        },
-        {
-            name: "Dr. Marcus Chen",
-            role: "Cardiologist",
-            text: "MediConnect transformed our clinic overnight. The patients are happier, my front desk is less stressed, and the digital medical records are flawless.",
-            avatar: "bg-emerald-100 text-emerald-700"
-        },
-        {
-            name: "Emily Rodriguez",
-            role: "Mother of 3",
-            text: "Booking pediatric appointments used to take hours of calling. Now I just find the clinic, hit book, and manage prescriptions all in one place.",
-            avatar: "bg-indigo-100 text-indigo-700"
-        }
-    ];
+  return (
+    <section id="testimonials" className="py-20 lg:py-28 bg-surface scroll-mt-20">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-10">
+        <motion.div
+          variants={REVEAL_VARIANTS}
+          initial="hidden"
+          whileInView="visible"
+          viewport={VIEWPORT_ONCE}
+          className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-12"
+        >
+          <div className="max-w-2xl">
+            <p className="text-xs font-semibold uppercase tracking-[0.09em] text-clinical mb-3">
+              Sample perspectives
+            </p>
+            <h2 className="font-serif font-medium text-ink text-[1.875rem] sm:text-[2.25rem] lg:text-[2.5rem] leading-[1.14] tracking-[-0.02em]">
+              Designed around everyday clinic moments.
+            </h2>
+          </div>
+          <p className="text-xs text-ink-muted max-w-xs leading-relaxed">
+            Representative preview quotes illustrating intended patient and clinic workflows.
+          </p>
+        </motion.div>
 
-    return (
-        <section id="testimonials" className="py-24 bg-slate-900 text-white relative overflow-hidden">
-            {/* Background elements */}
-            <div className="absolute top-0 right-0 max-w-2xl w-full h-full bg-linear-to-l from-blue-900/50 to-transparent mix-blend-overlay"></div>
-
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-                <div className="text-center max-w-3xl mx-auto mb-16">
-                    <h2 className="text-blue-400 font-bold tracking-wide uppercase text-sm mb-3">Trusted by Thousands</h2>
-                    <h3 className="text-3xl md:text-4xl font-black mb-6">Don't just take our word for it</h3>
+        <motion.div
+          variants={STAGGER_CONTAINER}
+          initial="hidden"
+          whileInView="visible"
+          viewport={VIEWPORT_ONCE}
+          className="flex md:grid md:grid-cols-3 gap-5 lg:gap-6 overflow-x-auto snap-x snap-mandatory pb-4 md:pb-0 hide-scrollbar -mx-5 px-5 md:mx-0 md:px-0"
+        >
+          {PERSPECTIVES.map((item) => {
+            const isSage = item.tone === 'sage';
+            return (
+              <motion.blockquote
+                key={item.label}
+                variants={STAGGER_ITEM}
+                className="w-[84vw] sm:w-[68vw] md:w-auto shrink-0 snap-center bg-canvas border border-border rounded-xl p-7 flex flex-col justify-between transition-colors duration-200 hover:border-border-strong"
+              >
+                <div>
+                  <span
+                    className="block font-serif text-4xl leading-none text-clinical/35 mb-2 select-none"
+                    aria-hidden="true"
+                  >
+                    “
+                  </span>
+                  <p className="font-serif text-[1.0625rem] text-ink leading-[1.64] mb-8">
+                    {item.quote}
+                  </p>
                 </div>
 
-                <div className="flex md:grid md:grid-cols-3 gap-6 overflow-x-auto snap-x snap-mandatory pb-8 md:pb-0 hide-scrollbar -mx-4 px-4 md:mx-0 md:px-0">
-                    {reviews.map((review, index) => (
-                        <div key={index} className="w-[85vw] md:w-auto shrink-0 snap-center bg-slate-800/80 backdrop-blur-sm p-8 rounded-2xl border border-slate-700 shadow-xl transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl hover:border-slate-600">
-                            <div className="flex items-center gap-1 mb-6">
-                                {[1, 2, 3, 4, 5].map((star) => (
-                                    <Star key={star} className="w-5 h-5 fill-amber-400 text-amber-400" />
-                                ))}
-                            </div>
-                            <p className="text-slate-300 text-lg leading-relaxed mb-8 italic">
-                                "{review.text}"
-                            </p>
-                            <div className="flex items-center gap-4">
-                                <div className={`shrink-0 w-12 h-12 rounded-full ${review.avatar} flex items-center justify-center font-bold text-xl`}>
-                                    {review.name.charAt(0)}
-                                </div>
-                                <div>
-                                    <h4 className="font-bold text-white max-w-[200px] truncate">{review.name}</h4>
-                                    <p className="text-sm text-slate-400">{review.role}</p>
-                                </div>
-                            </div>
-                        </div>
-                    ))}
-                </div>
-            </div>
-        </section>
-    );
+                <footer className="flex items-center gap-3.5 pt-4 border-t border-border/80">
+                  <span
+                    className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 border ${
+                      isSage
+                        ? 'bg-sage-wash text-sage border-sage-soft'
+                        : 'bg-blue-wash text-clinical border-clinical-soft'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {item.initials}
+                  </span>
+                  <div>
+                    <cite className="not-italic block text-sm font-semibold text-ink leading-snug">
+                      {item.label}
+                    </cite>
+                    <span className="text-xs text-ink-muted">{item.context}</span>
+                  </div>
+                </footer>
+              </motion.blockquote>
+            );
+          })}
+        </motion.div>
+      </div>
+    </section>
+  );
 };
 
 export default Testimonials;

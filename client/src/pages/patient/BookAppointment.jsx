@@ -1,316 +1,356 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import dayjs from 'dayjs';
+import {
+  ArrowLeft,
+  User,
+  Stethoscope,
+  Building2,
+  Calendar,
+  Clock,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  MapPin,
+  Info,
+} from 'lucide-react';
 import { bookAppointment } from '../../api/appointment.api';
 import { getSlots } from '../../api/slot.api';
-import {
-    ArrowLeft,
-    User,
-    Stethoscope,
-    Building2,
-    Calendar,
-    Clock,
-    FileText,
-    CheckCircle,
-    AlertCircle,
-    Loader2,
-} from 'lucide-react';
+import { getClinicById } from '../../api/clinic.api';
+import { getDoctorsByClinic } from '../../api/doctor.api';
+import { PageHeader, ToastBanner } from '../../components/patient/PatientUI';
 
 function BookAppointment() {
-    const { clinicId, doctorId } = useParams();
-    const navigate = useNavigate();
+  const { clinicId, doctorId } = useParams();
+  const navigate = useNavigate();
 
-    const [date, setDate] = useState('');
-    const [time, setTime] = useState('');
-    const [notes, setNotes] = useState('');
-    const [loading, setLoading] = useState(false);
-    const [toast, setToast] = useState(null);
-    const [error, setError] = useState('');
+  const [clinic, setClinic] = useState(null);
+  const [doctor, setDoctor] = useState(null);
+  const [metaLoading, setMetaLoading] = useState(true);
 
-    const [slots, setSlots] = useState([]);
-    const [loadingSlots, setLoadingSlots] = useState(false);
-    const [slotsError, setSlotsError] = useState('');
+  const [date, setDate] = useState('');
+  const [time, setTime] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [toast, setToast] = useState(null);
+  const [error, setError] = useState('');
 
-    const fetchSlots = async () => {
-        if (!date) return;
+  const [slots, setSlots] = useState([]);
+  const [loadingSlots, setLoadingSlots] = useState(false);
+  const [slotsError, setSlotsError] = useState('');
 
-        setLoadingSlots(true);
-        setSlotsError('');
-        setTime(''); // Reset selected time when date changes
-
-        try {
-            const response = await getSlots(doctorId, date);
-
-            if (response.message === "Doctor on leave") {
-                setSlotsError("Doctor is not available on this date. Please select another date.");
-                setSlots([]);
-                return;
-            }
-
-            // API might return slots array directly or { success: true, slots: [] }
-            if (response.slots) {
-                setSlots(response.slots);
-            } else if (response.data && response.data.slots) {
-                setSlots(response.data.slots);
-            } else if (Array.isArray(response)) {
-                setSlots(response);
-            }
-        } catch (err) {
-            setSlotsError(err.response?.data?.message || 'Failed to fetch slots');
-            setSlots([]);
-        } finally {
-            setLoadingSlots(false);
-        }
+  useEffect(() => {
+    let active = true;
+    const fetchContext = async () => {
+      try {
+        const [clinicRes, doctorsRes] = await Promise.all([
+          getClinicById(clinicId),
+          getDoctorsByClinic(clinicId),
+        ]);
+        if (!active) return;
+        setClinic(clinicRes.data || null);
+        const match = (doctorsRes.data || []).find((d) => d._id === doctorId) || null;
+        setDoctor(match);
+      } catch (err) {
+        console.error('Failed to fetch clinic/doctor context:', err);
+      } finally {
+        if (active) setMetaLoading(false);
+      }
     };
-
-    useEffect(() => {
-        fetchSlots();
-    }, [date, doctorId]);
-
-    useEffect(() => {
-        if (!toast) return;
-        const timer = setTimeout(() => setToast(null), 3000);
-        return () => clearTimeout(timer);
-    }, [toast]);
-
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-        setError('');
-        setLoading(true);
-
-        try {
-            await bookAppointment({
-                doctorId,
-                date,
-                time,
-            });
-            setToast({ type: 'success', message: 'Appointment booked successfully' });
-
-            // Refresh slots to block out the one just booked
-            await fetchSlots();
-
-            // Navigate away
-            setTimeout(() => {
-                navigate('/patient/appointments');
-            }, 1000);
-        } catch (err) {
-            setError(err.response?.data?.message || 'Failed to book appointment');
-        } finally {
-            setLoading(false);
-        }
+    fetchContext();
+    return () => {
+      active = false;
     };
+  }, [clinicId, doctorId]);
 
-    // Get minimum date (today)
-    const today = new Date().toISOString().split('T')[0];
+  const fetchSlots = useCallback(async () => {
+    if (!date) return;
 
-    return (
-        <div className="space-y-6">
-            {/* Toast rendering exactly like other files in codebase */}
-            {toast && (
-                <div
-                    className={`fixed top-6 right-6 z-50 flex items-center gap-3 px-5 py-3 rounded-lg shadow-lg border text-sm font-medium ${toast.type === 'success'
-                        ? 'bg-green-50 border-green-200 text-green-700'
-                        : 'bg-red-50 border-red-200 text-red-700'
-                        }`}
-                >
-                    {toast.type === 'success' ? (
-                        <CheckCircle className="w-5 h-5" />
-                    ) : (
-                        <AlertCircle className="w-5 h-5" />
-                    )}
-                    {toast.message}
+    setLoadingSlots(true);
+    setSlotsError('');
+    setTime('');
+
+    try {
+      const response = await getSlots(doctorId, date);
+
+      if (response.message === 'Doctor on leave') {
+        setSlotsError('The doctor is on leave on this date. Please select another day.');
+        setSlots([]);
+        return;
+      }
+
+      if (response.slots) {
+        setSlots(response.slots);
+      } else if (response.data?.slots) {
+        setSlots(response.data.slots);
+      } else if (Array.isArray(response)) {
+        setSlots(response);
+      } else {
+        setSlots([]);
+      }
+    } catch (err) {
+      setSlotsError(err.response?.data?.message || 'Failed to fetch available slots');
+      setSlots([]);
+    } finally {
+      setLoadingSlots(false);
+    }
+  }, [doctorId, date]);
+
+  useEffect(() => {
+    fetchSlots();
+  }, [fetchSlots]);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!date || !time) return;
+
+    setError('');
+    setLoading(true);
+
+    try {
+      await bookAppointment({ doctorId, date, time });
+      setToast({ type: 'success', message: 'Appointment booked successfully.' });
+      await fetchSlots();
+      setTimeout(() => {
+        navigate('/patient/appointments');
+      }, 950);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to book appointment');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Use local calendar date (never UTC offset)
+  const today = dayjs().format('YYYY-MM-DD');
+
+  return (
+    <div className="space-y-6">
+      <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
+
+      <PageHeader
+        leading={
+          <button
+            type="button"
+            onClick={() => navigate(`/patient/clinics/${clinicId}`)}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-secondary hover:text-ink transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to doctors
+          </button>
+        }
+        eyebrow="Scheduling"
+        title="Book Appointment"
+        description="Choose a date and open consultation slot."
+      />
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Appointment Summary */}
+        <aside className="lg:col-span-4 bg-surface border border-border rounded-2xl p-5 sm:p-6 lg:sticky lg:top-24">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted mb-4">
+            Appointment Summary
+          </p>
+
+          {metaLoading ? (
+            <div className="space-y-3 animate-pulse">
+              <div className="h-12 bg-mist rounded-xl" />
+              <div className="h-4 bg-mist rounded w-2/3" />
+              <div className="h-4 bg-mist rounded w-3/4" />
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-full bg-blue-wash border border-clinical-soft flex items-center justify-center shrink-0">
+                  <User className="w-5 h-5 text-clinical" strokeWidth={1.7} />
                 </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-ink truncate">
+                    {doctor?.user?.name ? `Dr. ${doctor.user.name}` : 'Selected Doctor'}
+                  </p>
+                  <p className="text-xs text-ink-muted truncate">
+                    {doctor?.specialization || 'General Consultation'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-border/80 space-y-3 text-sm text-ink-secondary">
+                <div className="flex items-start gap-2.5">
+                  <Stethoscope className="w-4 h-4 text-ink-muted shrink-0 mt-0.5" />
+                  <span>{doctor?.specialization || 'General Consultation'}</span>
+                </div>
+                <div className="flex items-start gap-2.5">
+                  <Building2 className="w-4 h-4 text-ink-muted shrink-0 mt-0.5" />
+                  <span>{clinic?.name || 'Selected Clinic'}</span>
+                </div>
+                {clinic?.address && (
+                  <div className="flex items-start gap-2.5 text-xs text-ink-muted">
+                    <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{clinic.address}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-4 border-t border-border/80 space-y-2.5 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-ink-muted">
+                    <Calendar className="w-4 h-4" />
+                    Date
+                  </span>
+                  <span className="font-medium text-ink tabular-nums">
+                    {date ? dayjs(date).format('ddd, MMM D, YYYY') : 'Not selected'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-ink-muted">
+                    <Clock className="w-4 h-4" />
+                    Time
+                  </span>
+                  <span className="font-medium text-ink tabular-nums">
+                    {time || 'Not selected'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+        </aside>
+
+        {/* Date & Slot Picker Form */}
+        <form
+          onSubmit={handleSubmit}
+          className="lg:col-span-8 bg-surface border border-border rounded-2xl p-5 sm:p-6 space-y-6"
+        >
+          <div>
+            <h2 className="text-base font-semibold text-ink">Select Date &amp; Time</h2>
+            <p className="text-xs text-ink-muted mt-0.5">
+              Open time slots refresh based on the doctor’s schedule and leave calendar.
+            </p>
+          </div>
+
+          {error && (
+            <div className="p-4 rounded-xl bg-[#fdf1f0] border border-[#ecc9c6] flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 text-[#9b2c2c] shrink-0 mt-0.5" />
+              <p className="text-sm text-[#9b2c2c]">{error}</p>
+            </div>
+          )}
+
+          {/* Date Field */}
+          <div>
+            <label htmlFor="date" className="block text-sm font-medium text-ink mb-2">
+              Appointment Date <span className="text-[#9b2c2c]">*</span>
+            </label>
+            <div className="relative max-w-xs">
+              <Calendar className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted pointer-events-none" />
+              <input
+                type="date"
+                id="date"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                min={today}
+                required
+                className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-border-strong bg-surface text-sm text-ink focus:outline-none focus:ring-2 focus:ring-clinical-soft focus:border-clinical"
+              />
+            </div>
+          </div>
+
+          {/* Slots */}
+          <div>
+            <label className="block text-sm font-medium text-ink mb-2">
+              Available Time Slots <span className="text-[#9b2c2c]">*</span>
+            </label>
+
+            {!date ? (
+              <div className="p-6 rounded-xl bg-canvas border border-dashed border-border-strong text-center text-sm text-ink-muted">
+                Choose a date above to view available appointment slots.
+              </div>
+            ) : loadingSlots ? (
+              <div className="py-10 flex flex-col items-center justify-center text-ink-muted gap-2">
+                <Loader2 className="w-6 h-6 animate-spin text-clinical" />
+                <span className="text-sm">Checking availability...</span>
+              </div>
+            ) : slotsError ? (
+              <div className="p-4 rounded-xl bg-[#fdf6ea] border border-[#ebd6ad] text-sm text-[#8a5b12] flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{slotsError}</span>
+              </div>
+            ) : slots.length === 0 ? (
+              <div className="p-6 rounded-xl bg-canvas border border-border text-center">
+                <Calendar className="w-7 h-7 text-ink-muted mx-auto mb-2" strokeWidth={1.6} />
+                <p className="text-sm font-medium text-ink">No slots available for this date</p>
+                <p className="text-xs text-ink-muted mt-1">Please choose another day.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                {slots.map((slot) => {
+                  const slotTime = typeof slot === 'object' ? slot.time : slot;
+                  const isAvailable = typeof slot === 'object' ? slot.available !== false : true;
+                  const isSelected = time === slotTime;
+
+                  return (
+                    <button
+                      key={slotTime}
+                      type="button"
+                      disabled={!isAvailable}
+                      onClick={() => setTime(slotTime)}
+                      className={`py-2.5 px-3 rounded-lg border text-sm font-medium tabular-nums transition-colors ${
+                        !isAvailable
+                          ? 'bg-mist text-ink-muted/60 border-border cursor-not-allowed line-through'
+                          : isSelected
+                            ? 'bg-clinical text-white border-clinical'
+                            : 'bg-surface text-ink border-border-strong hover:border-clinical hover:bg-blue-wash'
+                      }`}
+                    >
+                      {slotTime}
+                    </button>
+                  );
+                })}
+              </div>
             )}
+          </div>
 
-            {/* Page Header */}
-            <div className="bg-white rounded-xl p-6 border border-gray-200 shadow-sm">
-                <button
-                    onClick={() => navigate(`/patient/clinics/${clinicId}`)}
-                    className="flex items-center gap-2 text-sm text-gray-600 hover:text-gray-900 font-medium mb-3"
-                >
-                    <ArrowLeft className="w-4 h-4" />
-                    Back to Doctors
-                </button>
-                <h1 className="text-2xl font-bold text-gray-800">Book Appointment</h1>
-                <p className="text-gray-600 mt-1">
-                    Confirm details and select a time
-                </p>
-            </div>
+          {/* Helpful note replacing discarded notes textarea */}
+          <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-canvas border border-border text-xs text-ink-secondary">
+            <Info className="w-4 h-4 text-clinical shrink-0 mt-0.5" />
+            <p className="leading-relaxed">
+              Have lab reports or prescriptions to share before your visit? Upload them under{' '}
+              <button
+                type="button"
+                onClick={() => navigate('/patient/records')}
+                className="font-semibold text-clinical hover:underline"
+              >
+                Medical Records
+              </button>
+              .
+            </p>
+          </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Doctor Summary Card */}
-                <div className="lg:col-span-1">
-                    <div className="bg-white rounded-xl p-5 border border-gray-200 shadow-sm sticky top-6">
-                        <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-4">
-                            Appointment Summary
-                        </h3>
-
-                        <div className="space-y-4">
-                            <div className="flex items-center gap-3">
-                                <div className="w-12 h-12 bg-blue-50 rounded-full flex items-center justify-center">
-                                    <User className="w-6 h-6 text-blue-600" />
-                                </div>
-                                <div>
-                                    <p className="font-medium text-gray-800">Selected Doctor</p>
-                                    <p className="text-sm text-gray-500">Confirmed on booking</p>
-                                </div>
-                            </div>
-
-                            <div className="flex items-center gap-3 text-sm">
-                                <Stethoscope className="w-5 h-5 text-gray-400" />
-                                <span className="text-gray-700">General Consultation</span>
-                            </div>
-
-                            <div className="flex items-center gap-3 text-sm">
-                                <Building2 className="w-5 h-5 text-gray-400" />
-                                <span className="text-gray-700">Selected Clinic</span>
-                            </div>
-
-                            {date && (
-                                <div className="flex items-center gap-3 text-sm">
-                                    <Calendar className="w-5 h-5 text-green-500" />
-                                    <span className="text-gray-700 font-medium">{date}</span>
-                                </div>
-                            )}
-
-                            {time && (
-                                <div className="flex items-center gap-3 text-sm">
-                                    <Clock className="w-5 h-5 text-green-500" />
-                                    <span className="text-gray-700 font-medium">{time}</span>
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                </div>
-
-                {/* Booking Form */}
-                <div className="lg:col-span-2">
-                    <form onSubmit={handleSubmit} className="bg-white rounded-xl p-6 border border-gray-200 shadow-sm">
-                        <h3 className="text-lg font-semibold text-gray-800 mb-6">Select Date & Time</h3>
-
-                        {error && (
-                            <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg flex items-start gap-3">
-                                <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-                                <p className="text-sm text-red-700">{error}</p>
-                            </div>
-                        )}
-
-                        <div className="space-y-5">
-                            {/* Date Field */}
-                            <div>
-                                <label htmlFor="date" className="block text-sm font-medium text-gray-700 mb-2">
-                                    Appointment Date <span className="text-red-500">*</span>
-                                </label>
-                                <div className="relative">
-                                    <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                                    <input
-                                        type="date"
-                                        id="date"
-                                        value={date}
-                                        onChange={(e) => setDate(e.target.value)}
-                                        min={today}
-                                        required
-                                        className="w-full pl-10 pr-4 py-3 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                                    />
-                                </div>
-                            </div>
-
-                            {/* Time Field / Slots Grid */}
-                            {date && (
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                                        Appointment Time <span className="text-red-500">*</span>
-                                    </label>
-
-                                    {loadingSlots ? (
-                                        <div className="py-8 flex flex-col items-center justify-center text-gray-500">
-                                            <Loader2 className="w-8 h-8 animate-spin text-blue-500 mb-2" />
-                                            <p className="text-sm">Loading available slots...</p>
-                                        </div>
-                                    ) : slotsError ? (
-                                        <div className="p-4 bg-red-50 text-red-700 rounded-lg text-sm border border-red-200">
-                                            {slotsError}
-                                        </div>
-                                    ) : slots.length === 0 ? (
-                                        <div className="p-6 bg-gray-50 border border-gray-200 rounded-lg text-center">
-                                            <Calendar className="w-8 h-8 text-gray-400 mx-auto mb-2" />
-                                            <p className="text-sm text-gray-600">No slots available for this date.</p>
-                                            <p className="text-xs text-gray-500 mt-1">Please try selecting another date.</p>
-                                        </div>
-                                    ) : (
-                                        <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
-                                            {slots.map((slot, index) => {
-                                                const slotTime = typeof slot === 'object' ? slot.time : slot;
-                                                const isAvailable = typeof slot === 'object' ? slot.available !== false : true;
-                                                const isSelected = time === slotTime;
-
-                                                return (
-                                                    <button
-                                                        key={index}
-                                                        type="button"
-                                                        disabled={!isAvailable}
-                                                        onClick={() => setTime(slotTime)}
-                                                        className={`py-2 px-3 text-sm font-medium rounded-lg border transition-all duration-200 ${!isAvailable
-                                                            ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed'
-                                                            : isSelected
-                                                                ? 'bg-green-600 text-white border-green-600 shadow-md transform scale-105'
-                                                                : 'bg-white text-gray-700 border-green-200 hover:border-green-500 hover:bg-green-50'
-                                                            }`}
-                                                    >
-                                                        {slotTime}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-
-                            {/* Notes Field */}
-                            <div>
-                                <label htmlFor="notes" className="block text-sm font-medium text-gray-700 mb-2">
-                                    Additional Notes <span className="text-gray-400">(Optional)</span>
-                                </label>
-                                <div className="relative">
-                                    <FileText className="absolute left-3 top-3 w-5 h-5 text-gray-400" />
-                                    <textarea
-                                        id="notes"
-                                        value={notes}
-                                        onChange={(e) => setNotes(e.target.value)}
-                                        rows={3}
-                                        placeholder="Any specific concerns or requests..."
-                                        className="w-full pl-10 pr-4 py-3 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
-                                    />
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Submit Button */}
-                        {time && (
-                            <div className="mt-6 pt-6 border-t border-gray-200">
-                                <button
-                                    type="submit"
-                                    disabled={loading || !date || !time}
-                                    className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 transition-colors disabled:bg-gray-300 disabled:cursor-not-allowed"
-                                >
-                                    {loading ? (
-                                        <>
-                                            <Loader2 className="w-5 h-5 animate-spin" />
-                                            Booking...
-                                        </>
-                                    ) : (
-                                        <>
-                                            <CheckCircle className="w-5 h-5" />
-                                            Book Appointment
-                                        </>
-                                    )}
-                                </button>
-                            </div>
-                        )}
-                    </form>
-                </div>
-            </div>
-        </div>
-    );
+          {/* Always-visible submit action */}
+          <div className="pt-4 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs text-ink-muted">
+              {date && time
+                ? `Ready to book for ${dayjs(date).format('MMM D')} at ${time}`
+                : 'Select a date and time slot to confirm.'}
+            </p>
+            <button
+              type="submit"
+              disabled={loading || !date || !time}
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-clinical text-white text-sm font-semibold hover:bg-clinical-hover transition-colors disabled:bg-border-strong disabled:cursor-not-allowed"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Booking...
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-4 h-4" />
+                  Confirm Appointment
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
 }
 
 export default BookAppointment;

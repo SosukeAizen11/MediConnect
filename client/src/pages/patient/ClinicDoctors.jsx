@@ -1,236 +1,275 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import {
+  ArrowLeft,
+  Stethoscope,
+  Clock,
+  Building2,
+  CalendarPlus,
+  Ticket,
+  MapPin,
+  Mic,
+  AlertCircle,
+  RefreshCw,
+} from 'lucide-react';
 import { getDoctorsByClinic } from '../../api/doctor.api';
 import { getClinicById } from '../../api/clinic.api';
-import { ArrowLeft, User, Stethoscope, Clock, Building2, CalendarPlus, Ticket, Info } from 'lucide-react';
 import AIReceptionistModal from '../../components/AIReceptionistModal';
+import { EmptyState, PageHeader, StatusPill } from '../../components/patient/PatientUI';
 
 function ClinicDoctors() {
-    const { clinicId } = useParams();
-    const navigate = useNavigate();
-    const [doctors, setDoctors] = useState([]);
-    const [clinic, setClinic] = useState(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState('');
-    const [aiOpen, setAiOpen] = useState(false);
-    const [selectedDoctor, setSelectedDoctor] = useState(null);
+  const { clinicId } = useParams();
+  const navigate = useNavigate();
+  const [doctors, setDoctors] = useState([]);
+  const [clinic, setClinic] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [aiOpen, setAiOpen] = useState(false);
+  const [selectedDoctor, setSelectedDoctor] = useState(null);
 
-    useEffect(() => {
-        const fetchData = async () => {
-            try {
-                const [doctorsResponse, clinicResponse] = await Promise.all([
-                    getDoctorsByClinic(clinicId),
-                    getClinicById(clinicId),
-                ]);
-                setDoctors(doctorsResponse.data || []);
-                setClinic(clinicResponse.data || null);
-            } catch (err) {
-                setError(err.response?.data?.message || 'Failed to fetch data');
-            } finally {
-                setLoading(false);
-            }
-        };
+  const fetchData = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [doctorsResponse, clinicResponse] = await Promise.all([
+        getDoctorsByClinic(clinicId),
+        getClinicById(clinicId),
+      ]);
+      setDoctors(doctorsResponse.data || []);
+      setClinic(clinicResponse.data || null);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to load clinic details');
+    } finally {
+      setLoading(false);
+    }
+  }, [clinicId]);
 
-        fetchData();
-    }, [clinicId]);
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
 
-    const isTokenClinic = clinic?.clinicType === 'TOKEN';
+  const isTokenClinic = clinic?.clinicType === 'TOKEN';
 
-    const openAIReceptionist = (doctor) => {
-        setSelectedDoctor(doctor);
-        setAiOpen(true);
-    };
+  const openAIReceptionist = (doctor) => {
+    setSelectedDoctor(doctor);
+    setAiOpen(true);
+  };
 
-    const SkeletonCard = () => (
-        <div className="bg-white rounded-xl p-5 border border-gray-200 animate-pulse">
-            <div className="flex items-center gap-4 mb-4">
-                <div className="w-14 h-14 bg-gray-200 rounded-full"></div>
-                <div className="flex-1">
-                    <div className="h-5 bg-gray-200 rounded w-3/4 mb-2"></div>
-                    <div className="h-4 bg-gray-200 rounded w-1/2"></div>
-                </div>
-            </div>
-            <div className="h-4 bg-gray-200 rounded w-full mb-2"></div>
-            <div className="h-10 bg-gray-200 rounded w-full mt-4"></div>
-        </div>
-    );
+  const getInitials = (name) =>
+    (name || 'D')
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase())
+      .join('');
 
-    return (
-        <>
-        <div className="space-y-6">
-            {/* Page Header */}
-            <div className="bg-white rounded-xl p-6 border border-gray-200 shadow-sm">
-                <button
-                    onClick={() => navigate('/patient/clinics')}
-                    className="flex items-center gap-2 text-sm text-gray-600 hover:text-gray-900 font-medium mb-3"
-                >
-                    <ArrowLeft className="w-4 h-4" />
-                    Back to Clinics
-                </button>
-                <h1 className="text-2xl font-bold text-gray-800">
-                    {clinic?.name || 'Doctors Available'}
-                </h1>
-                <p className="text-gray-600 mt-1">
-                    {isTokenClinic
-                        ? 'Join the token queue to see a doctor'
-                        : 'Select a doctor to book an appointment'}
+  return (
+    <>
+      <div className="space-y-6">
+        <PageHeader
+          leading={
+            <button
+              type="button"
+              onClick={() => navigate('/patient/clinics')}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-secondary hover:text-ink transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back to clinics
+            </button>
+          }
+          eyebrow={isTokenClinic ? 'Walk-in token clinic' : 'Appointment clinic'}
+          title={clinic?.name || 'Available Doctors'}
+          description={
+            clinic
+              ? [clinic.address, clinic.workingHours].filter(Boolean).join(' · ')
+              : 'Select a physician to continue.'
+          }
+          actions={
+            clinic && (
+              <StatusPill tone={isTokenClinic ? 'sage' : 'clinical'}>
+                {isTokenClinic ? 'Live token queue' : 'Scheduled slots'}
+              </StatusPill>
+            )
+          }
+        />
+
+        {/* Token Clinic Primary Action Banner (single clear CTA instead of repeating per doctor) */}
+        {!loading && !error && isTokenClinic && (
+          <div className="bg-sage-wash border border-sage-soft rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-surface border border-sage-soft flex items-center justify-center shrink-0">
+                <Ticket className="w-5 h-5 text-sage" strokeWidth={1.7} />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold text-ink">
+                  This clinic uses a live walk-in token queue
+                </h2>
+                <p className="text-sm text-ink-secondary mt-0.5 leading-relaxed">
+                  Join the clinic queue once to receive your token number and track progress from
+                  your phone.
                 </p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => navigate(`/patient/join-token/${clinicId}`)}
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-sage text-white text-sm font-semibold hover:opacity-92 transition-opacity shrink-0"
+            >
+              <Ticket className="w-4 h-4" />
+              Join Token Queue
+            </button>
+          </div>
+        )}
 
-            {/* Token Clinic Notice */}
-            {!loading && isTokenClinic && (
-                <div className="bg-orange-50 border border-orange-200 rounded-xl p-4 flex items-start gap-3">
-                    <Info className="w-5 h-5 text-orange-600 shrink-0 mt-0.5" />
-                    <div>
-                        <p className="text-sm font-medium text-orange-800">Token-Based Walk-in Clinic</p>
-                        <p className="text-sm text-orange-700 mt-1">
-                            This clinic follows a token-based walk-in system. Join the queue to get your turn.
-                        </p>
-                    </div>
+        {/* Doctors Content */}
+        {loading ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {[1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="bg-surface border border-border rounded-xl p-5 animate-pulse space-y-4"
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="w-12 h-12 bg-mist rounded-full" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-4 bg-mist rounded w-3/4" />
+                    <div className="h-3 bg-mist rounded w-1/2" />
+                  </div>
                 </div>
-            )}
+                <div className="h-4 bg-mist rounded w-full" />
+                <div className="h-10 bg-mist rounded-lg w-full" />
+              </div>
+            ))}
+          </div>
+        ) : error ? (
+          <div className="bg-surface border border-[#ecc9c6] rounded-xl p-8 text-center">
+            <div className="w-12 h-12 rounded-xl bg-[#fdf1f0] flex items-center justify-center mx-auto mb-4">
+              <AlertCircle className="w-6 h-6 text-[#9b2c2c]" />
+            </div>
+            <h2 className="text-base font-semibold text-ink">Unable to load clinic details</h2>
+            <p className="text-sm text-ink-muted mt-1">{error}</p>
+            <div className="mt-5 flex items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={fetchData}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-clinical text-white text-sm font-medium hover:bg-clinical-hover transition-colors"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Retry
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/patient/clinics')}
+                className="px-4 py-2 rounded-lg border border-border-strong bg-surface text-sm font-medium text-ink hover:bg-mist transition-colors"
+              >
+                Back to clinics
+              </button>
+            </div>
+          </div>
+        ) : doctors.length === 0 ? (
+          <EmptyState
+            icon={Stethoscope}
+            title="No doctors listed yet"
+            description="Check back later or browse other approved clinics."
+            action={
+              <button
+                type="button"
+                onClick={() => navigate('/patient/clinics')}
+                className="px-4 py-2 rounded-lg bg-clinical text-white text-sm font-medium hover:bg-clinical-hover transition-colors"
+              >
+                Browse other clinics
+              </button>
+            }
+          />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {doctors.map((doctor) => (
+              <article
+                key={doctor._id}
+                className="bg-surface border border-border rounded-xl p-5 flex flex-col justify-between transition-all duration-200 hover:border-border-strong hover:shadow-card"
+              >
+                <div>
+                  <div className="flex items-center gap-3.5 mb-4">
+                    <div
+                      className={`w-12 h-12 rounded-full border flex items-center justify-center text-sm font-semibold shrink-0 ${
+                        isTokenClinic
+                          ? 'bg-sage-wash border-sage-soft text-sage'
+                          : 'bg-blue-wash border-clinical-soft text-clinical'
+                      }`}
+                    >
+                      {getInitials(doctor.user?.name)}
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="font-semibold text-ink truncate">
+                        Dr. {doctor.user?.name || 'Unknown'}
+                      </h3>
+                      <p className="text-xs text-ink-muted truncate mt-0.5">
+                        {doctor.specialization || 'General physician'}
+                      </p>
+                    </div>
+                  </div>
 
-            {/* Doctors Grid */}
-            {loading ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {[1, 2, 3, 4, 5, 6].map((i) => (
-                        <SkeletonCard key={i} />
-                    ))}
-                </div>
-            ) : error ? (
-                <div className="bg-white rounded-xl p-8 border border-gray-200 shadow-sm text-center">
-                    <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center mx-auto mb-4">
-                        <User className="w-8 h-8 text-red-400" />
+                  <div className="space-y-2 mb-5 text-sm text-ink-secondary">
+                    <div className="flex items-center gap-2">
+                      <Stethoscope className="w-4 h-4 text-ink-muted shrink-0" />
+                      <span className="truncate">
+                        {doctor.specialization || 'General consultation'}
+                      </span>
                     </div>
-                    <p className="text-gray-800 font-medium">Something went wrong</p>
-                    <p className="text-gray-500 text-sm mt-1">{error}</p>
-                    <button
-                        onClick={() => navigate('/patient/clinics')}
-                        className="mt-4 px-4 py-2 bg-gray-100 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-200 transition-colors"
-                    >
-                        Back to Clinics
-                    </button>
-                </div>
-            ) : doctors.length === 0 ? (
-                <div className="bg-white rounded-xl p-8 border border-gray-200 shadow-sm text-center">
-                    <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                        <Stethoscope className="w-8 h-8 text-gray-400" />
-                    </div>
-                    <p className="text-gray-800 font-medium">No doctors available for this clinic yet</p>
-                    <p className="text-gray-500 text-sm mt-1">Check back later or browse other clinics</p>
-                    <button
-                        onClick={() => navigate('/patient/clinics')}
-                        className="mt-4 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors"
-                    >
-                        Browse Other Clinics
-                    </button>
-                </div>
-            ) : (
-                <>
-                    {/* Token Clinic: Show single Join Queue button */}
-                    {isTokenClinic && (
-                        <div className="bg-white rounded-xl p-6 border border-gray-200 shadow-sm">
-                            <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-                                <div>
-                                    <h2 className="font-semibold text-gray-800">Ready to see a doctor?</h2>
-                                    <p className="text-sm text-gray-600 mt-1">
-                                        Join the queue and get your token number
-                                    </p>
-                                </div>
-                                <button
-                                    onClick={() => navigate(`/patient/join-token/${clinicId}`)}
-                                    className="flex items-center gap-2 px-6 py-3 bg-orange-600 text-white text-sm font-medium rounded-lg hover:bg-orange-700 transition-colors"
-                                >
-                                    <Ticket className="w-5 h-5" />
-                                    Join Token Queue
-                                </button>
-                            </div>
-                        </div>
+                    {typeof doctor.experienceYears === 'number' && doctor.experienceYears > 0 && (
+                      <div className="flex items-center gap-2">
+                        <Clock className="w-4 h-4 text-ink-muted shrink-0" />
+                        <span>{doctor.experienceYears} years experience</span>
+                      </div>
                     )}
+                    {doctor.clinic?.name && (
+                      <div className="flex items-center gap-2">
+                        <Building2 className="w-4 h-4 text-ink-muted shrink-0" />
+                        <span className="truncate">{doctor.clinic.name}</span>
+                      </div>
+                    )}
+                    {doctor.clinic?.address && (
+                      <div className="flex items-start gap-2 text-xs text-ink-muted">
+                        <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span className="line-clamp-2">{doctor.clinic.address}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
 
-                    {/* Doctors List */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                        {doctors.map((doctor) => (
-                            <div
-                                key={doctor._id}
-                                className="bg-white rounded-xl p-5 border border-gray-200 shadow-sm hover:shadow-md transition-shadow"
-                            >
-                                {/* Doctor Header */}
-                                <div className="flex items-center gap-4 mb-4">
-                                    <div className="w-14 h-14 bg-blue-50 rounded-full flex items-center justify-center">
-                                        <User className="w-7 h-7 text-blue-600" />
-                                    </div>
-                                    <div>
-                                        <h3 className="font-semibold text-gray-800">
-                                            Dr. {doctor.user?.name || 'Unknown'}
-                                        </h3>
-                                        <p className="text-sm text-gray-500">{doctor.user?.email}</p>
-                                    </div>
-                                </div>
+                {!isTokenClinic && (
+                  <div className="flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/patient/book/${clinicId}/${doctor._id}`)}
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-clinical text-white text-sm font-medium hover:bg-clinical-hover transition-colors"
+                    >
+                      <CalendarPlus className="w-4 h-4" />
+                      Book Appointment
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openAIReceptionist(doctor)}
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-border-strong bg-surface text-ink-secondary text-sm font-medium hover:bg-mist hover:text-ink transition-colors"
+                    >
+                      <Mic className="w-4 h-4 text-sage" />
+                      Voice Receptionist
+                    </button>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
 
-                                {/* Doctor Details */}
-                                <div className="space-y-2 mb-4">
-                                    <div className="flex items-center gap-2 text-sm">
-                                        <Stethoscope className="w-4 h-4 text-gray-400" />
-                                        <span className="text-gray-700">{doctor.specialization}</span>
-                                    </div>
-                                    {doctor.experienceYears && (
-                                        <div className="flex items-center gap-2 text-sm">
-                                            <Clock className="w-4 h-4 text-gray-400" />
-                                            <span className="text-gray-700">
-                                                {doctor.experienceYears} years experience
-                                            </span>
-                                        </div>
-                                    )}
-                                    {doctor.clinic?.name && (
-                                        <div className="flex items-center gap-2 text-sm">
-                                            <Building2 className="w-4 h-4 text-gray-400" />
-                                            <span className="text-gray-700">{doctor.clinic.name}</span>
-                                        </div>
-                                    )}
-                                </div>
-
-                                {/* Action Button */}
-                                {isTokenClinic ? (
-                                    <button
-                                        onClick={() => navigate(`/patient/join-token/${clinicId}`)}
-                                        className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-orange-600 text-white text-sm font-medium rounded-lg hover:bg-orange-700 transition-colors"
-                                    >
-                                        <Ticket className="w-4 h-4" />
-                                        Join Token Queue
-                                    </button>
-                                ) : (
-                                    <div className="flex flex-col">
-                                        <button
-                                            onClick={() => navigate(`/patient/book/${clinicId}/${doctor._id}`)}
-                                            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 transition-colors"
-                                        >
-                                            <CalendarPlus className="w-4 h-4" />
-                                            Book Appointment
-                                        </button>
-                                        <button
-                                            onClick={() => openAIReceptionist(doctor)}
-                                            variant="outline"
-                                            className="mt-2 w-full flex items-center justify-center gap-2 px-4 py-2.5 border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 transition-colors"
-                                        >
-                                            🎤 Talk to AI Receptionist
-                                        </button>
-                                    </div>
-                                )}
-                            </div>
-                        ))}
-                    </div>
-                </>
-            )}
-        </div>
-
-            <AIReceptionistModal
-                isOpen={aiOpen}
-                doctor={selectedDoctor}
-                onClose={() => setAiOpen(false)}
-            />
-        </>
-    );
+      <AIReceptionistModal
+        isOpen={aiOpen}
+        doctor={selectedDoctor}
+        onClose={() => setAiOpen(false)}
+      />
+    </>
+  );
 }
 
 export default ClinicDoctors;

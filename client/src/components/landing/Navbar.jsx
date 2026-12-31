@@ -1,183 +1,308 @@
-import { Link } from 'react-router-dom';
-import { Activity, Menu, X } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Menu, X } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { useAuthContext } from '../../context/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import BrandMark from './BrandMark';
+import { CALM_EASE } from './motionConfig';
+
+const NAV_LINKS = [
+  { label: 'Features', href: '#features', id: 'features' },
+  { label: 'How It Works', href: '#how-it-works', id: 'how-it-works' },
+  { label: 'For Clinics', href: '#for-clinics', id: 'for-clinics' },
+  { label: 'Perspectives', href: '#testimonials', id: 'testimonials' },
+];
 
 const Navbar = () => {
-    const [isScrolled, setIsScrolled] = useState(false);
-    const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-    const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
-    const { user, token, logout } = useAuthContext();
-    const navigate = useNavigate();
-    const dropdownRef = useRef(null);
+  const [isScrolled, setIsScrolled] = useState(false);
+  const [activeSection, setActiveSection] = useState('');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
+  const { user, token, logout } = useAuthContext();
+  const navigate = useNavigate();
+  const dropdownRef = useRef(null);
 
-    useEffect(() => {
-        const handleScroll = () => {
-            setIsScrolled(window.scrollY > 10);
-        };
-        const handleClickOutside = (event) => {
-            if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
-                setProfileDropdownOpen(false);
-            }
-        };
-
-        window.addEventListener('scroll', handleScroll);
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => {
-            window.removeEventListener('scroll', handleScroll);
-            document.removeEventListener('mousedown', handleClickOutside);
-        };
-    }, []);
-
-    const getDashboardRoute = () => {
-        if (!user) return '/login';
-        switch (user.role) {
-            case 'PATIENT': return '/patient/dashboard';
-            case 'DOCTOR': return '/doctor/dashboard';
-            case 'ADMIN': return '/admin/dashboard';
-            default: return '/login';
-        }
+  useEffect(() => {
+    const handleScroll = () => {
+      setIsScrolled(window.scrollY > 16);
     };
+    handleScroll();
 
-    const getProfileRoute = () => {
-        if (!user) return '/login';
-        switch (user.role) {
-            case 'PATIENT': return '/patient/profile';
-            case 'DOCTOR': return '/doctor/profile';
-            case 'ADMIN': return '/admin/dashboard';
-            default: return '/login';
-        }
-    };
-
-    const handleLogout = () => {
-        logout();
+    const handleClickOutside = (event) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
         setProfileDropdownOpen(false);
-        setMobileMenuOpen(false);
-        navigate('/');
+      }
     };
 
-    return (
-        <nav className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${isScrolled ? 'bg-white shadow-md py-3' : 'bg-transparent py-5'
-            }`}>
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div className="flex justify-between items-center">
-                    {/* Logo */}
-                    <Link to="/" className="flex items-center gap-2 group">
-                        <div className="bg-blue-600 p-2 rounded-lg group-hover:scale-105 transition-transform">
-                            <Activity className="h-6 w-6 text-white" />
-                        </div>
-                        <span className={`text-2xl font-black tracking-tight ${isScrolled ? 'text-slate-900' : 'text-slate-800'
-                            }`}>
-                            Medi<span className="text-blue-600">Connect</span>
-                        </span>
-                    </Link>
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, []);
 
-                    {/* Desktop Links */}
-                    <div className="hidden md:flex items-center gap-8">
-                        <a href="#features" className="text-slate-600 hover:text-blue-600 font-medium transition-colors">Features</a>
-                        <a href="#how-it-works" className="text-slate-600 hover:text-blue-600 font-medium transition-colors">How It Works</a>
-                        <a href="#for-clinics" className="text-slate-600 hover:text-blue-600 font-medium transition-colors">For Clinics</a>
-                        <a href="#testimonials" className="text-slate-600 hover:text-blue-600 font-medium transition-colors">Testimonials</a>
-                    </div>
+  useEffect(() => {
+    const sections = NAV_LINKS.map((link) => document.getElementById(link.id)).filter(Boolean);
+    if (!sections.length) return;
 
-                    {/* Auth Buttons / User Menu */}
-                    <div className="hidden md:flex items-center gap-4">
-                        {user && token ? (
-                            <>
-                                <Link to={getDashboardRoute()} className="text-blue-600 font-semibold hover:text-blue-700 px-4 py-2 hover:bg-blue-50 rounded-lg transition-all">
-                                    Dashboard
-                                </Link>
-                                <div className="relative" ref={dropdownRef}>
-                                    <button
-                                        onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
-                                        className="w-10 h-10 bg-indigo-100 rounded-full flex items-center justify-center hover:ring-2 ring-indigo-300 transition-all border border-indigo-200"
-                                    >
-                                        <span className="text-sm font-bold text-indigo-700">
-                                            {user?.name?.charAt(0)?.toUpperCase() || 'U'}
-                                        </span>
-                                    </button>
-
-                                    {/* Dropdown Menu */}
-                                    {profileDropdownOpen && (
-                                        <div className="absolute right-0 mt-2 w-48 bg-white rounded-xl shadow-xl border border-slate-100 py-2 animate-in slide-in-from-top-2 z-50">
-                                            <div className="px-4 py-2 border-b border-slate-100 mb-2">
-                                                <p className="text-sm font-semibold text-slate-800 truncate">{user.name}</p>
-                                                <p className="text-xs text-slate-500 capitalize">{user.role.toLowerCase()}</p>
-                                            </div>
-                                            {user.role !== 'ADMIN' && (
-                                                <Link
-                                                    to={getProfileRoute()}
-                                                    onClick={() => setProfileDropdownOpen(false)}
-                                                    className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 hover:text-blue-600 transition-colors"
-                                                >
-                                                    Profile Settings
-                                                </Link>
-                                            )}
-                                            <button
-                                                onClick={handleLogout}
-                                                className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors"
-                                            >
-                                                Logout
-                                            </button>
-                                        </div>
-                                    )}
-                                </div>
-                            </>
-                        ) : (
-                            <>
-                                <Link to="/login" className="text-blue-600 font-semibold hover:text-blue-700 px-4 py-2 hover:bg-blue-50 rounded-lg transition-all">
-                                    Login
-                                </Link>
-                                <Link to="/register" className="bg-blue-600 text-white font-semibold px-6 py-2.5 rounded-lg hover:bg-blue-700 hover:shadow-lg hover:shadow-blue-600/20 transition-all active:scale-95">
-                                    Get Started
-                                </Link>
-                            </>
-                        )}
-                    </div>
-
-                    {/* Mobile Menu Toggle */}
-                    <div className="md:hidden flex items-center">
-                        <button
-                            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                            className="text-slate-600 hover:text-blue-600 focus:outline-none"
-                        >
-                            {mobileMenuOpen ? <X className="h-7 w-7" /> : <Menu className="h-7 w-7" />}
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            {/* Mobile Menu Overlay */}
-            {mobileMenuOpen && (
-                <div className="md:hidden absolute top-full left-0 right-0 bg-white shadow-xl border-t border-slate-100 flex flex-col p-4 space-y-4 animate-in slide-in-from-top-2">
-                    <a href="#features" onClick={() => setMobileMenuOpen(false)} className="text-slate-700 font-medium px-4 py-2 hover:bg-slate-50 rounded-lg">Features</a>
-                    <a href="#how-it-works" onClick={() => setMobileMenuOpen(false)} className="text-slate-700 font-medium px-4 py-2 hover:bg-slate-50 rounded-lg">How It Works</a>
-                    <a href="#for-clinics" onClick={() => setMobileMenuOpen(false)} className="text-slate-700 font-medium px-4 py-2 hover:bg-slate-50 rounded-lg">For Clinics</a>
-                    <hr className="border-slate-100" />
-
-                    {user && token ? (
-                        <>
-                            <div className="px-4 border-b border-slate-100 pb-2 mb-2">
-                                <p className="text-sm font-semibold text-slate-800">{user.name}</p>
-                                <p className="text-xs text-slate-500 capitalize">{user.role.toLowerCase()}</p>
-                            </div>
-                            <Link to={getDashboardRoute()} onClick={() => setMobileMenuOpen(false)} className="text-center text-blue-600 font-semibold border-2 border-blue-600 py-3 rounded-lg mx-2 hover:bg-blue-50">Go to Dashboard</Link>
-                            {user.role !== 'ADMIN' && (
-                                <Link to={getProfileRoute()} onClick={() => setMobileMenuOpen(false)} className="text-center text-slate-700 font-medium py-3 rounded-lg mx-2 border border-slate-200 hover:bg-slate-50">Profile Settings</Link>
-                            )}
-                            <button onClick={handleLogout} className="text-center text-red-600 font-semibold py-3 rounded-lg mx-2 border border-red-200 hover:bg-red-50">Logout</button>
-                        </>
-                    ) : (
-                        <>
-                            <Link to="/login" className="text-center text-blue-600 font-semibold border-2 border-blue-600 py-3 rounded-lg mx-2">Login</Link>
-                            <Link to="/register" className="text-center bg-blue-600 text-white font-semibold py-3 rounded-lg mx-2">Get Started</Link>
-                        </>
-                    )}
-                </div>
-            )}
-        </nav>
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            setActiveSection(entry.target.id);
+          }
+        });
+      },
+      { rootMargin: '-35% 0px -55% 0px', threshold: 0 }
     );
+
+    sections.forEach((section) => observer.observe(section));
+    return () => observer.disconnect();
+  }, []);
+
+  const getDashboardRoute = () => {
+    if (!user) return '/login';
+    switch (user.role) {
+      case 'PATIENT':
+        return '/patient/dashboard';
+      case 'DOCTOR':
+        return '/doctor/dashboard';
+      case 'ADMIN':
+        return '/admin/dashboard';
+      default:
+        return '/login';
+    }
+  };
+
+  const getProfileRoute = () => {
+    if (!user) return '/login';
+    switch (user.role) {
+      case 'PATIENT':
+        return '/patient/profile';
+      case 'DOCTOR':
+        return '/doctor/profile';
+      case 'ADMIN':
+        return '/admin/dashboard';
+      default:
+        return '/login';
+    }
+  };
+
+  const handleLogout = () => {
+    logout();
+    setProfileDropdownOpen(false);
+    setMobileMenuOpen(false);
+    navigate('/');
+  };
+
+  return (
+    <header
+      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
+        isScrolled
+          ? 'bg-white/92 backdrop-blur-md border-b border-border shadow-[0_1px_2px_rgba(15,35,48,0.04)]'
+          : 'bg-canvas/75 backdrop-blur-sm border-b border-transparent'
+      }`}
+    >
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-10">
+        <div className="flex items-center justify-between h-[72px]">
+          <Link to="/" className="focus:outline-none focus-visible:ring-2 focus-visible:ring-clinical/40 rounded-lg">
+            <BrandMark />
+          </Link>
+
+          {/* Desktop Navigation */}
+          <nav aria-label="Primary" className="hidden md:flex items-center gap-7 lg:gap-8">
+            {NAV_LINKS.map((link) => {
+              const isActive = activeSection === link.id;
+              return (
+                <a
+                  key={link.id}
+                  href={link.href}
+                  className={`relative py-2 text-sm font-medium transition-colors duration-200 ${
+                    isActive ? 'text-ink' : 'text-ink-secondary hover:text-ink'
+                  }`}
+                >
+                  {link.label}
+                  {isActive && (
+                    <motion.span
+                      layoutId="nav-active-underline"
+                      transition={{ duration: 0.28, ease: CALM_EASE }}
+                      className="absolute left-0 right-0 -bottom-0.5 h-[2px] rounded-full bg-clinical"
+                    />
+                  )}
+                </a>
+              );
+            })}
+          </nav>
+
+          {/* Desktop Auth Controls */}
+          <div className="hidden md:flex items-center gap-3">
+            {user && token ? (
+              <>
+                <Link
+                  to={getDashboardRoute()}
+                  className="text-sm font-medium text-clinical hover:text-clinical-hover px-3.5 py-2 rounded-lg hover:bg-blue-wash transition-colors"
+                >
+                  Dashboard
+                </Link>
+                <div className="relative" ref={dropdownRef}>
+                  <button
+                    type="button"
+                    aria-label="Open account menu"
+                    aria-expanded={profileDropdownOpen}
+                    onClick={() => setProfileDropdownOpen((prev) => !prev)}
+                    className="w-9 h-9 rounded-full bg-blue-wash text-clinical border border-clinical-soft flex items-center justify-center text-sm font-semibold hover:border-clinical/40 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-clinical/40"
+                  >
+                    {user?.name?.charAt(0)?.toUpperCase() || 'U'}
+                  </button>
+
+                  <AnimatePresence>
+                    {profileDropdownOpen && (
+                      <motion.div
+                        initial={{ opacity: 0, y: -6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -6 }}
+                        transition={{ duration: 0.2, ease: CALM_EASE }}
+                        className="absolute right-0 mt-2.5 w-52 bg-surface rounded-xl border border-border shadow-float py-1.5 z-50"
+                      >
+                        <div className="px-4 py-2.5 border-b border-border/80 mb-1">
+                          <p className="text-sm font-semibold text-ink truncate">{user.name}</p>
+                          <p className="text-xs text-ink-muted capitalize">{user.role.toLowerCase()}</p>
+                        </div>
+                        {user.role !== 'ADMIN' && (
+                          <Link
+                            to={getProfileRoute()}
+                            onClick={() => setProfileDropdownOpen(false)}
+                            className="block px-4 py-2 text-sm text-ink-secondary hover:bg-canvas hover:text-ink transition-colors"
+                          >
+                            Profile &amp; settings
+                          </Link>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleLogout}
+                          className="w-full text-left px-4 py-2 text-sm text-red-700 hover:bg-red-50/70 transition-colors"
+                        >
+                          Sign out
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </>
+            ) : (
+              <>
+                <Link
+                  to="/login"
+                  className="text-sm font-medium text-ink-secondary hover:text-ink px-3.5 py-2 rounded-lg hover:bg-mist transition-colors"
+                >
+                  Sign in
+                </Link>
+                <Link
+                  to="/register"
+                  className="text-sm font-medium bg-clinical text-white px-4 py-2.5 rounded-lg hover:bg-clinical-hover transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-clinical/40"
+                >
+                  Create account
+                </Link>
+              </>
+            )}
+          </div>
+
+          {/* Mobile Toggle */}
+          <button
+            type="button"
+            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg text-ink-secondary hover:text-ink hover:bg-mist transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-clinical/40"
+          >
+            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Mobile Drawer */}
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.22, ease: CALM_EASE }}
+            className="md:hidden absolute top-full left-0 right-0 bg-surface border-b border-border shadow-float px-5 pt-3 pb-6"
+          >
+            <nav aria-label="Mobile" className="flex flex-col space-y-1">
+              {NAV_LINKS.map((link) => (
+                <a
+                  key={link.id}
+                  href={link.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                    activeSection === link.id
+                      ? 'bg-blue-wash text-clinical'
+                      : 'text-ink-secondary hover:bg-canvas hover:text-ink'
+                  }`}
+                >
+                  {link.label}
+                </a>
+              ))}
+            </nav>
+
+            <div className="mt-4 pt-4 border-t border-border flex flex-col gap-2.5">
+              {user && token ? (
+                <>
+                  <div className="px-3 pb-1">
+                    <p className="text-sm font-semibold text-ink">{user.name}</p>
+                    <p className="text-xs text-ink-muted capitalize">{user.role.toLowerCase()}</p>
+                  </div>
+                  <Link
+                    to={getDashboardRoute()}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="w-full text-center text-sm font-medium bg-clinical text-white py-2.5 rounded-lg hover:bg-clinical-hover transition-colors"
+                  >
+                    Go to dashboard
+                  </Link>
+                  {user.role !== 'ADMIN' && (
+                    <Link
+                      to={getProfileRoute()}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="w-full text-center text-sm font-medium text-ink border border-border-strong py-2.5 rounded-lg hover:bg-canvas transition-colors"
+                    >
+                      Profile &amp; settings
+                    </Link>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="w-full text-center text-sm font-medium text-red-700 border border-red-200 py-2.5 rounded-lg hover:bg-red-50/70 transition-colors"
+                  >
+                    Sign out
+                  </button>
+                </>
+              ) : (
+                <>
+                  <Link
+                    to="/login"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="w-full text-center text-sm font-medium text-ink border border-border-strong py-2.5 rounded-lg hover:bg-canvas transition-colors"
+                  >
+                    Sign in
+                  </Link>
+                  <Link
+                    to="/register"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="w-full text-center text-sm font-medium bg-clinical text-white py-2.5 rounded-lg hover:bg-clinical-hover transition-colors"
+                  >
+                    Create account
+                  </Link>
+                </>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </header>
+  );
 };
 
 export default Navbar;

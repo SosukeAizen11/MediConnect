@@ -1,336 +1,363 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import {
+  Heart,
+  MessageCircle,
+  ImageOff,
+  Trash2,
+  Loader2,
+  AlertCircle,
+  RefreshCw,
+  Send,
+} from 'lucide-react';
+import dayjs from 'dayjs';
+import relativeTime from 'dayjs/plugin/relativeTime';
 import { getPosts, toggleLike, addComment, deleteComment } from '../../api/post.api';
 import { useAuthContext } from '../../context/AuthContext';
-import {
-    Heart,
-    MessageCircle,
-    Bookmark,
-    MoreHorizontal,
-    Loader2,
-    ImageOff,
-    Trash2,
-} from 'lucide-react';
-import dayjs from "dayjs";
-import relativeTime from "dayjs/plugin/relativeTime";
+import { EmptyState, PageHeader, ToastBanner } from '../../components/patient/PatientUI';
 
 dayjs.extend(relativeTime);
 
 function Feed() {
-    const [posts, setPosts] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [commentInputs, setCommentInputs] = useState({});
-    const [submittingComment, setSubmittingComment] = useState(null);
-    const [openComments, setOpenComments] = useState(null);
+  const { user } = useAuthContext();
+  const [posts, setPosts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [commentInputs, setCommentInputs] = useState({});
+  const [submittingComment, setSubmittingComment] = useState(null);
+  const [openComments, setOpenComments] = useState({});
+  const [brokenImages, setBrokenImages] = useState({});
+  const [toast, setToast] = useState(null);
 
-    useEffect(() => {
-        const fetchPosts = async () => {
-            try {
-                const response = await getPosts();
-                setPosts(response.data || []);
-            } catch (err) {
-                console.error('Failed to fetch posts:', err);
-            } finally {
-                setLoading(false);
-            }
-        };
+  const currentUserIdStr = (user?._id || user?.id)?.toString();
 
-        fetchPosts();
-    }, []);
-
-    const { user } = useAuthContext();
-
-    // Time ago helper
-    const getTimeAgo = (dateString) => {
-        const date = new Date(dateString);
-        const now = new Date();
-        const seconds = Math.floor((now - date) / 1000);
-
-        const intervals = [
-            { label: 'year', seconds: 31536000 },
-            { label: 'month', seconds: 2592000 },
-            { label: 'week', seconds: 604800 },
-            { label: 'day', seconds: 86400 },
-            { label: 'hour', seconds: 3600 },
-            { label: 'minute', seconds: 60 },
-        ];
-
-        for (const interval of intervals) {
-            const count = Math.floor(seconds / interval.seconds);
-            if (count >= 1) {
-                return `${count} ${interval.label}${count > 1 ? 's' : ''} ago`;
-            }
-        }
-        return 'Just now';
-    };
-
-    const handleLike = async (postId) => {
-        const currentUserIdStr = (user?._id || user?.id)?.toString();
-        if (!currentUserIdStr) return;
-        try {
-            const res = await toggleLike(postId);
-
-            setPosts((prevPosts) =>
-                prevPosts.map((post) => {
-                    if (post._id !== postId) return post;
-
-                    return {
-                        ...post,
-                        likes: res.updatedLikesArray || post.likes,
-                    };
-                })
-            );
-        } catch (err) {
-            console.error('Failed to toggle like:', err);
-        }
-    };
-
-    const handleAddComment = async (postId, e) => {
-        e?.preventDefault();
-        const text = commentInputs[postId]?.trim();
-        if (!text) return;
-
-        setSubmittingComment(postId);
-        try {
-            const res = await addComment(postId, text);
-            if (res.success) {
-                // Update local post state with the new comments array functionally
-                setPosts((prevPosts) => prevPosts.map(post => {
-                    if (post._id === postId) {
-                        return { ...post, comments: res.updatedComments || res.comments };
-                    }
-                    return post;
-                }));
-                // Clear the input
-                setCommentInputs(prev => ({ ...prev, [postId]: '' }));
-            }
-        } catch (error) {
-            console.error('Failed to add comment:', error);
-        } finally {
-            setSubmittingComment(null);
-        }
-    };
-
-    const toggleComments = (postId) => {
-        setOpenComments((prev) => (prev === postId ? null : postId));
-    };
-
-    const handleDeleteComment = async (postId, commentId) => {
-        try {
-            const res = await deleteComment(postId, commentId);
-            if (res.success) {
-                setPosts((prevPosts) => prevPosts.map(post => {
-                    if (post._id === postId) {
-                        return { ...post, comments: res.updatedComments };
-                    }
-                    return post;
-                }));
-            }
-        } catch (error) {
-            console.error('Failed to delete comment:', error);
-            toast.error('Failed to delete comment');
-        }
-    };
-
-    if (loading) {
-        return (
-            <div className="flex flex-col items-center justify-center h-[70vh] gap-4">
-                <Loader2 className="w-10 h-10 text-gray-400 animate-spin" />
-                <div className="space-y-4 w-full max-w-150 mt-8 opacity-50">
-                    <div className="h-12 bg-gray-200 rounded-lg animate-pulse" />
-                    <div className="h-96 bg-gray-200 rounded-xl animate-pulse" />
-                    <div className="h-4 bg-gray-200 rounded animate-pulse w-3/4" />
-                    <div className="h-4 bg-gray-200 rounded animate-pulse w-1/2" />
-                </div>
-            </div>
-        );
+  const fetchPosts = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await getPosts();
+      setPosts(response.data || []);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to load doctor feed');
+    } finally {
+      setLoading(false);
     }
+  }, []);
 
-    return (
-        <div className="w-full max-w-150 mx-auto py-6 sm:py-8 space-y-8">
-            {posts.length === 0 ? (
-                /* Empty State */
-                <div className="flex flex-col items-center justify-center py-20 text-center">
-                    <div className="w-24 h-24 bg-gray-50 rounded-full flex items-center justify-center mb-6">
-                        <ImageOff className="w-10 h-10 text-gray-300" />
-                    </div>
-                    <h2 className="text-2xl font-bold text-gray-900 mb-2">
-                        No posts yet
-                    </h2>
-                    <p className="text-gray-500 font-medium max-w-sm">
-                        When doctors you follow share health tips and updates, they'll appear here.
-                    </p>
+  useEffect(() => {
+    fetchPosts();
+  }, [fetchPosts]);
+
+  const handleLike = async (postId) => {
+    if (!currentUserIdStr) return;
+    try {
+      const res = await toggleLike(postId);
+      setPosts((prev) =>
+        prev.map((post) =>
+          post._id === postId
+            ? { ...post, likes: res.updatedLikesArray || post.likes }
+            : post
+        )
+      );
+    } catch (err) {
+      setToast({
+        type: 'error',
+        message: err.response?.data?.message || 'Could not update like.',
+      });
+    }
+  };
+
+  const handleAddComment = async (postId, e) => {
+    e?.preventDefault();
+    const text = commentInputs[postId]?.trim();
+    if (!text) return;
+
+    setSubmittingComment(postId);
+    try {
+      const res = await addComment(postId, text);
+      if (res.success) {
+        const updatedList = (res.updatedComments || res.comments || []).map((c) => {
+          // Ensure newly posted unpopulated comment displays current user name gracefully
+          const commentUserId = (c.user?._id || c.user)?.toString();
+          if (!c.user?.name && commentUserId === currentUserIdStr && user?.name) {
+            return { ...c, user: { _id: commentUserId, name: user.name } };
+          }
+          return c;
+        });
+
+        setPosts((prev) =>
+          prev.map((post) =>
+            post._id === postId ? { ...post, comments: updatedList } : post
+          )
+        );
+        setCommentInputs((prev) => ({ ...prev, [postId]: '' }));
+        setOpenComments((prev) => ({ ...prev, [postId]: true }));
+      }
+    } catch (err) {
+      setToast({
+        type: 'error',
+        message: err.response?.data?.message || 'Failed to add comment.',
+      });
+    } finally {
+      setSubmittingComment(null);
+    }
+  };
+
+  const handleDeleteComment = async (postId, commentId) => {
+    try {
+      const res = await deleteComment(postId, commentId);
+      if (res.success) {
+        setPosts((prev) =>
+          prev.map((post) =>
+            post._id === postId
+              ? { ...post, comments: res.updatedComments }
+              : post
+          )
+        );
+      }
+    } catch (err) {
+      setToast({
+        type: 'error',
+        message: err.response?.data?.message || 'Failed to delete comment.',
+      });
+    }
+  };
+
+  const toggleCommentSection = (postId) => {
+    setOpenComments((prev) => ({ ...prev, [postId]: !prev[postId] }));
+  };
+
+  return (
+    <div className="max-w-2xl mx-auto space-y-6">
+      <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
+
+      <PageHeader
+        eyebrow="Preventive care"
+        title="Doctor Feed"
+        description="Articles, health notes, and clinic updates published directly by approved physicians."
+      />
+
+      {loading ? (
+        <div className="space-y-6 animate-pulse">
+          {[1, 2].map((i) => (
+            <div key={i} className="bg-surface border border-border rounded-2xl overflow-hidden">
+              <div className="p-5 flex items-center gap-3">
+                <div className="w-10 h-10 bg-mist rounded-full" />
+                <div className="space-y-2 flex-1">
+                  <div className="h-4 bg-mist rounded w-36" />
+                  <div className="h-3 bg-mist rounded w-24" />
                 </div>
-            ) : (
-                /* Feed Stream */
-                <div className="space-y-8 sm:space-y-10">
-                    {posts.map((post) => {
-                        const currentUserIdStr = (user?._id || user?.id)?.toString();
-                        const isLiked = post.likes?.some(
-                            (id) => id.toString() === currentUserIdStr
-                        ) || false;
-
-                        return (
-                            <article
-                                key={post._id}
-                                className="bg-white rounded-none sm:rounded-xl border-y sm:border border-gray-200 shadow-sm overflow-hidden transition-shadow hover:shadow-md"
-                            >
-                                {/* Post Header */}
-                                <div className="flex items-center justify-between p-4">
-                                    <div className="flex items-center gap-3">
-                                        {/* Avatar circle */}
-                                        <div className="w-10 h-10 bg-linear-to-tr from-emerald-500 to-blue-500 rounded-full p-0.5">
-                                            <div className="w-full h-full bg-white rounded-full flex items-center justify-center overflow-hidden border border-white">
-                                                <span className="text-sm font-bold text-gray-700">
-                                                    {post.author?.name ? post.author.name.charAt(0).toUpperCase() : 'D'}
-                                                </span>
-                                            </div>
-                                        </div>
-                                        <div className="flex flex-col">
-                                            <p className="font-semibold text-gray-900 text-[15px] leading-tight hover:text-gray-600 cursor-pointer">
-                                                Dr. {post.author?.name || 'Unknown'}
-                                            </p>
-                                            {post.clinic && (
-                                                <p className="text-xs text-gray-500 font-medium">
-                                                    {post.clinic.name}
-                                                </p>
-                                            )}
-                                        </div>
-                                    </div>
-                                    <button className="p-2 text-gray-500 hover:text-gray-900 transition-colors">
-                                        <MoreHorizontal className="w-5 h-5" />
-                                    </button>
-                                </div>
-
-                                {/* Post Image */}
-                                {post.image && (
-                                    <div className="w-full bg-gray-100 max-h-125 overflow-hidden flex items-center justify-center">
-                                        <img
-                                            src={post.image}
-                                            alt={post.title}
-                                            className="w-full max-h-125 object-cover"
-                                            loading="lazy"
-                                        />
-                                    </div>
-                                )}
-
-                                {/* Post Actions Row */}
-                                <div className="p-4 pb-2">
-                                    <div className="flex items-center justify-between mb-3">
-                                        <div className="flex items-center gap-4">
-                                            <button
-                                                onClick={() => handleLike(post._id)}
-                                                className="transition-colors group focus:outline-none"
-                                            >
-                                                <Heart className={`w-6.5 h-6.5 transition-all duration-200 group-hover:scale-110 active:scale-95 ${isLiked ? 'text-red-500 fill-red-500' : 'text-gray-400'}`} />
-                                            </button>
-                                            <button
-                                                onClick={() => toggleComments(post._id)}
-                                                className="text-gray-800 hover:text-gray-500 transition-colors group focus:outline-none"
-                                            >
-                                                <MessageCircle className={`w-6.5 h-6.5 transition-transform duration-200 group-hover:scale-110 active:scale-95 ${openComments === post._id ? 'text-blue-500' : ''}`} />
-                                            </button>
-                                        </div>
-                                        <button className="text-gray-800 hover:text-gray-500 transition-colors group">
-                                            <Bookmark className="w-6.5 h-6.5 group-hover:scale-110 transition-transform" />
-                                        </button>
-                                    </div>
-
-                                    {/* Post Likes Counter */}
-                                    <p className="font-semibold text-gray-900 text-sm mb-2">
-                                        {post.likes?.length || 0} likes
-                                    </p>
-
-                                    {/* Post Caption & Content */}
-                                    <div className="text-sm mb-2">
-                                        <span className="font-semibold text-gray-900 mr-2">
-                                            Dr. {post.author?.name || 'Unknown'}
-                                        </span>
-                                        {post.title && (
-                                            <span className="font-medium text-gray-800 mr-2">
-                                                {post.title} —
-                                            </span>
-                                        )}
-                                        <span className="text-gray-800 whitespace-pre-wrap">
-                                            {post.content}
-                                        </span>
-                                    </div>
-
-                                    {/* Comments & Time */}
-                                    {post.comments?.length > 0 && (
-                                        <div className="mb-2">
-                                            <button
-                                                onClick={() => toggleComments(post._id)}
-                                                className="text-sm text-gray-500 hover:text-gray-400 font-medium block focus:outline-none"
-                                            >
-                                                View all {post.comments.length} comment{post.comments.length !== 1 ? 's' : ''}
-                                            </button>
-
-                                            {/* Expandable Comments Section */}
-                                            {openComments === post._id && (
-                                                <div className="mt-2 space-y-2">
-                                                    {post.comments.map((comment) => (
-                                                        <div key={comment._id} className="text-sm flex items-start justify-between group/comment">
-                                                            <div>
-                                                                <span className="font-semibold text-gray-900 mr-2">
-                                                                    {comment.user?.name || "User"}
-                                                                </span>
-                                                                <span className="text-gray-800">
-                                                                    {comment.text}
-                                                                </span>
-                                                                <span className="text-[11px] text-gray-400 font-medium tracking-wide ml-2">
-                                                                    {comment.createdAt ? dayjs(comment.createdAt).fromNow() : ''}
-                                                                </span>
-                                                            </div>
-                                                            {((user?._id || user?.id)?.toString() === (comment.user?._id || comment.user)?.toString()) && (
-                                                                <button
-                                                                    onClick={() => handleDeleteComment(post._id, comment._id)}
-                                                                    className="text-gray-400 hover:text-red-500 opacity-0 group-hover/comment:opacity-100 transition-all duration-200"
-                                                                >
-                                                                    <Trash2 className="w-4 h-4" />
-                                                                </button>
-                                                            )}
-                                                        </div>
-                                                    ))}
-
-                                                    {/* Inline Add Comment Input */}
-                                                    <form
-                                                        onSubmit={(e) => handleAddComment(post._id, e)}
-                                                        className="flex gap-2 mt-3 items-center"
-                                                    >
-                                                        <input
-                                                            type="text"
-                                                            placeholder="Add a comment..."
-                                                            value={commentInputs[post._id] || ''}
-                                                            onChange={(e) => setCommentInputs(prev => ({ ...prev, [post._id]: e.target.value }))}
-                                                            className="flex-1 border border-gray-200 rounded-full px-3 py-1.5 text-sm outline-none focus:border-blue-300 transition-colors"
-                                                            disabled={submittingComment === post._id}
-                                                        />
-                                                        <button
-                                                            type="submit"
-                                                            disabled={!(commentInputs[post._id]?.trim()) || submittingComment === post._id}
-                                                            className="text-blue-500 h-full text-sm font-semibold opacity-70 hover:opacity-100 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center px-1"
-                                                        >
-                                                            {submittingComment === post._id ? (
-                                                                <Loader2 className="w-4 h-4 animate-spin" />
-                                                            ) : 'Post'}
-                                                        </button>
-                                                    </form>
-                                                </div>
-                                            )}
-                                        </div>
-                                    )}
-                                    <p className="text-[11px] text-gray-400 font-medium uppercase tracking-wide mt-1">
-                                        {getTimeAgo(post.createdAt)}
-                                    </p>
-                                </div>
-
-                            </article>
-                        );
-                    })}
-                </div>
-            )}
+              </div>
+              <div className="h-64 bg-mist" />
+              <div className="p-5 space-y-2">
+                <div className="h-4 bg-mist rounded w-3/4" />
+                <div className="h-4 bg-mist rounded w-1/2" />
+              </div>
+            </div>
+          ))}
         </div>
-    );
+      ) : error ? (
+        <div className="bg-surface border border-[#ecc9c6] rounded-2xl p-8 text-center">
+          <div className="w-12 h-12 rounded-xl bg-[#fdf1f0] flex items-center justify-center mx-auto mb-4">
+            <AlertCircle className="w-6 h-6 text-[#9b2c2c]" />
+          </div>
+          <h2 className="text-base font-semibold text-ink">Unable to load posts</h2>
+          <p className="text-sm text-ink-muted mt-1">{error}</p>
+          <button
+            type="button"
+            onClick={fetchPosts}
+            className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-clinical text-white text-sm font-medium hover:bg-clinical-hover transition-colors"
+          >
+            <RefreshCw className="w-4 h-4" />
+            Retry
+          </button>
+        </div>
+      ) : posts.length === 0 ? (
+        <EmptyState
+          icon={ImageOff}
+          title="No doctor updates yet"
+          description="Preventive care guides and clinic announcements from approved doctors will appear here."
+        />
+      ) : (
+        <div className="space-y-6">
+          {posts.map((post) => {
+            const isLiked =
+              post.likes?.some((id) => id.toString() === currentUserIdStr) || false;
+            const commentsCount = post.comments?.length || 0;
+            const isExpanded = Boolean(openComments[post._id]);
+            const authorInitial = post.author?.name?.charAt(0)?.toUpperCase() || 'D';
+
+            return (
+              <article
+                key={post._id}
+                className="bg-surface border border-border rounded-2xl overflow-hidden shadow-card"
+              >
+                {/* Header */}
+                <div className="px-5 py-4 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-10 h-10 rounded-full bg-sage-wash border border-sage-soft text-sage text-sm font-semibold flex items-center justify-center shrink-0">
+                      {authorInitial}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-ink truncate">
+                        Dr. {post.author?.name || 'Physician'}
+                      </p>
+                      <p className="text-xs text-ink-muted truncate">
+                        {[post.clinic?.name, post.createdAt ? dayjs(post.createdAt).fromNow() : '']
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Image */}
+                {post.image && !brokenImages[post._id] && (
+                  <div className="w-full bg-mist max-h-[460px] overflow-hidden border-y border-border/70">
+                    <img
+                      src={post.image}
+                      alt={post.title || 'Doctor health post'}
+                      loading="lazy"
+                      onError={() =>
+                        setBrokenImages((prev) => ({ ...prev, [post._id]: true }))
+                      }
+                      className="w-full max-h-[460px] object-cover"
+                    />
+                  </div>
+                )}
+
+                {/* Body */}
+                <div className="p-5 space-y-3">
+                  {post.title && (
+                    <h2 className="font-serif text-xl font-medium text-ink leading-snug">
+                      {post.title}
+                    </h2>
+                  )}
+                  <p className="text-[0.9375rem] text-ink-secondary leading-[1.68] whitespace-pre-wrap">
+                    {post.content}
+                  </p>
+
+                  {/* Actions Row */}
+                  <div className="pt-3 border-t border-border/80 flex items-center gap-5">
+                    <button
+                      type="button"
+                      onClick={() => handleLike(post._id)}
+                      aria-pressed={isLiked}
+                      className={`inline-flex items-center gap-1.5 text-sm font-medium transition-colors ${
+                        isLiked ? 'text-[#b33832]' : 'text-ink-secondary hover:text-ink'
+                      }`}
+                    >
+                      <Heart
+                        className={`w-[18px] h-[18px] ${isLiked ? 'fill-[#b33832]' : ''}`}
+                        strokeWidth={1.8}
+                      />
+                      <span className="tabular-nums">{post.likes?.length || 0}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleCommentSection(post._id)}
+                      aria-expanded={isExpanded}
+                      className={`inline-flex items-center gap-1.5 text-sm font-medium transition-colors ${
+                        isExpanded ? 'text-clinical' : 'text-ink-secondary hover:text-ink'
+                      }`}
+                    >
+                      <MessageCircle className="w-[18px] h-[18px]" strokeWidth={1.8} />
+                      <span className="tabular-nums">
+                        {commentsCount} {commentsCount === 1 ? 'comment' : 'comments'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Comments Drawer (works even when 0 comments!) */}
+                  {isExpanded && (
+                    <div className="pt-3 border-t border-border/60 space-y-3">
+                      {commentsCount > 0 ? (
+                        <div data-lenis-prevent className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                          {post.comments.map((comment) => {
+                            const isOwner =
+                              currentUserIdStr &&
+                              currentUserIdStr ===
+                                (comment.user?._id || comment.user)?.toString();
+                            return (
+                              <div
+                                key={comment._id}
+                                className="flex items-start justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-canvas border border-border/70 text-sm"
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-semibold text-ink mr-1.5">
+                                    {comment.user?.name || 'Member'}
+                                  </span>
+                                  <span className="text-ink-secondary break-words">
+                                    {comment.text}
+                                  </span>
+                                  {comment.createdAt && (
+                                    <span className="block text-[11px] text-ink-muted mt-0.5">
+                                      {dayjs(comment.createdAt).fromNow()}
+                                    </span>
+                                  )}
+                                </div>
+                                {isOwner && (
+                                  <button
+                                    type="button"
+                                    aria-label="Delete comment"
+                                    onClick={() => handleDeleteComment(post._id, comment._id)}
+                                    className="p-1 rounded text-ink-muted hover:text-[#9b2c2c] hover:bg-[#fdf1f0] transition-colors shrink-0"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-ink-muted">
+                          No comments yet. Start a respectful conversation below.
+                        </p>
+                      )}
+
+                      <form
+                        onSubmit={(e) => handleAddComment(post._id, e)}
+                        className="flex items-center gap-2"
+                      >
+                        <input
+                          type="text"
+                          placeholder="Write a comment..."
+                          value={commentInputs[post._id] || ''}
+                          onChange={(e) =>
+                            setCommentInputs((prev) => ({
+                              ...prev,
+                              [post._id]: e.target.value,
+                            }))
+                          }
+                          disabled={submittingComment === post._id}
+                          className="flex-1 px-3.5 py-2 rounded-lg border border-border-strong bg-surface text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-clinical-soft focus:border-clinical"
+                        />
+                        <button
+                          type="submit"
+                          disabled={
+                            !commentInputs[post._id]?.trim() || submittingComment === post._id
+                          }
+                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-clinical text-white text-sm font-medium hover:bg-clinical-hover transition-colors disabled:bg-border-strong disabled:cursor-not-allowed shrink-0"
+                        >
+                          {submittingComment === post._id ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Send className="w-4 h-4" />
+                          )}
+                          <span className="hidden sm:inline">Post</span>
+                        </button>
+                      </form>
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default Feed;

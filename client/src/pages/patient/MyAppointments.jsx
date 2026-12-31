@@ -1,381 +1,423 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import {
+  CalendarCheck,
+  User,
+  Building2,
+  Clock,
+  Calendar,
+  AlertCircle,
+  Download,
+  FileText,
+  RefreshCw,
+  Loader2,
+  CheckCircle2,
+  CreditCard,
+} from 'lucide-react';
 import { getPatientAppointments } from '../../api/appointment.api';
 import { getMyInvoices } from '../../api/invoice.api';
 import { initiatePayment, verifyPayment } from '../../api/payment.api';
 import {
-    CalendarCheck,
-    User,
-    Building2,
-    Clock,
-    Calendar,
-    AlertCircle,
-    Download,
-    FileText,
-} from 'lucide-react';
+  EmptyState,
+  PageHeader,
+  StatusPill,
+  ToastBanner,
+} from '../../components/patient/PatientUI';
+
+const FILTER_TABS = [
+  { id: 'ALL', label: 'All' },
+  { id: 'UPCOMING', label: 'Upcoming' },
+  { id: 'COMPLETED', label: 'Completed' },
+  { id: 'CANCELLED', label: 'Cancelled' },
+];
+
+const getStatusTone = (status) => {
+  switch (status) {
+    case 'COMPLETED':
+      return 'sage';
+    case 'CANCELLED':
+      return 'danger';
+    case 'BOOKED':
+    case 'CONFIRMED':
+      return 'clinical';
+    default:
+      return 'neutral';
+  }
+};
 
 function MyAppointments() {
-    const [appointments, setAppointments] = useState([]);
-    const [invoices, setInvoices] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState('');
-    const navigate = useNavigate();
+  const [appointments, setAppointments] = useState([]);
+  const [invoices, setInvoices] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [activeFilter, setActiveFilter] = useState('ALL');
+  const [payingInvoiceId, setPayingInvoiceId] = useState(null);
+  const [toast, setToast] = useState(null);
+  const navigate = useNavigate();
 
-    useEffect(() => {
-        const fetchAppointments = async () => {
-            try {
-                const response = await getPatientAppointments();
+  const fetchAll = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await getPatientAppointments();
+      setAppointments(response.data || []);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to fetch appointments');
+    } finally {
+      setLoading(false);
+    }
 
-                // Sort by date (upcoming first)
-                const sorted = (response.data || []).sort(
-                    (a, b) => new Date(a.date) - new Date(b.date)
-                );
+    try {
+      const invRes = await getMyInvoices();
+      setInvoices(invRes.invoices || []);
+    } catch (err) {
+      // Invoice failure should not block viewing appointments
+      console.error('Failed to fetch invoices:', err);
+    }
+  }, []);
 
-                setAppointments(sorted);
-            } catch (err) {
-                setError(
-                    err.response?.data?.message ||
-                        'Failed to fetch appointments'
-                );
-            } finally {
-                setLoading(false);
-            }
-        };
+  useEffect(() => {
+    fetchAll();
+  }, [fetchAll]);
 
-        const fetchInvoices = async () => {
-            try {
-                const response = await getMyInvoices();
-                setInvoices(response.invoices || []);
-            } catch (err) {
-                // Invoice failure should not break the appointments page.
-                console.error('Failed to fetch invoices:', err);
-            }
-        };
-
-        fetchAppointments();
-        fetchInvoices();
-    }, []);
-
-    const getStatusBadge = (status) => {
-        const styles = {
-            BOOKED: 'bg-blue-50 text-blue-700 border-blue-200',
-            COMPLETED: 'bg-green-50 text-green-700 border-green-200',
-            CANCELLED: 'bg-red-50 text-red-700 border-red-200',
-        };
-
-        return (
-            styles[status] ||
-            'bg-gray-50 text-gray-700 border-gray-200'
-        );
+  const counts = useMemo(() => {
+    const upcoming = appointments.filter(
+      (a) => a.status === 'BOOKED' || a.status === 'CONFIRMED'
+    ).length;
+    const completed = appointments.filter((a) => a.status === 'COMPLETED').length;
+    const cancelled = appointments.filter((a) => a.status === 'CANCELLED').length;
+    return {
+      ALL: appointments.length,
+      UPCOMING: upcoming,
+      COMPLETED: completed,
+      CANCELLED: cancelled,
     };
+  }, [appointments]);
 
-    const formatDate = (dateString) => {
-        const date = new Date(dateString);
+  const visibleAppointments = useMemo(() => {
+    const filtered = appointments.filter((apt) => {
+      if (activeFilter === 'UPCOMING') {
+        return apt.status === 'BOOKED' || apt.status === 'CONFIRMED';
+      }
+      if (activeFilter === 'COMPLETED') return apt.status === 'COMPLETED';
+      if (activeFilter === 'CANCELLED') return apt.status === 'CANCELLED';
+      return true;
+    });
 
-        return date.toLocaleDateString('en-US', {
-            weekday: 'short',
-            year: 'numeric',
-            month: 'short',
-            day: 'numeric',
+    return [...filtered].sort((a, b) => {
+      const dateA = new Date(a.date).getTime();
+      const dateB = new Date(b.date).getTime();
+      if (activeFilter === 'UPCOMING') return dateA - dateB;
+      return dateB - dateA;
+    });
+  }, [appointments, activeFilter]);
+
+  const formatDate = (dateString) => {
+    const date = new Date(dateString);
+    if (Number.isNaN(date.getTime())) return dateString;
+    return date.toLocaleDateString('en-US', {
+      weekday: 'short',
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+  };
+
+  const handlePayment = async (invoice) => {
+    if (!invoice?._id || payingInvoiceId) return;
+
+    setPayingInvoiceId(invoice._id);
+    try {
+      const idempotencyKey = crypto.randomUUID();
+      const response = await initiatePayment(invoice._id, idempotencyKey);
+      const payment = response.payment;
+
+      if (!payment?.providerOrderId) {
+        throw new Error('Payment order could not be created.');
+      }
+
+      if (!window.Razorpay) {
+        throw new Error('Payment checkout failed to load. Please refresh and try again.');
+      }
+
+      const options = {
+        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
+        amount: payment.amount,
+        currency: payment.currency,
+        name: 'MediConnect',
+        description: 'Medical Consultation Payment',
+        order_id: payment.providerOrderId,
+        handler: async (razorpayResponse) => {
+          try {
+            await verifyPayment({
+              paymentId: payment._id,
+              razorpayOrderId: razorpayResponse.razorpay_order_id,
+              razorpayPaymentId: razorpayResponse.razorpay_payment_id,
+              razorpaySignature: razorpayResponse.razorpay_signature,
+            });
+            setToast({ type: 'success', message: 'Payment verified successfully.' });
+            await fetchAll();
+          } catch (err) {
+            setToast({
+              type: 'error',
+              message:
+                err.response?.data?.message ||
+                'Payment verification failed. Please contact support.',
+            });
+          } finally {
+            setPayingInvoiceId(null);
+          }
+        },
+        modal: {
+          ondismiss: () => setPayingInvoiceId(null),
+        },
+        theme: {
+          color: '#1d5ea8',
+        },
+      };
+
+      const razorpay = new window.Razorpay(options);
+      razorpay.on('payment.failed', (failure) => {
+        setToast({
+          type: 'error',
+          message: failure?.error?.description || 'Payment failed. Please try again.',
         });
-    };
+        setPayingInvoiceId(null);
+      });
+      razorpay.open();
+    } catch (err) {
+      setToast({
+        type: 'error',
+        message: err.response?.data?.message || err.message || 'Unable to start payment.',
+      });
+      setPayingInvoiceId(null);
+    }
+  };
 
-    const SkeletonCard = () => (
-        <div className="bg-white rounded-xl p-5 border border-gray-200 animate-pulse">
-            <div className="flex items-start justify-between mb-4">
-                <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 bg-gray-200 rounded-full"></div>
+  return (
+    <div className="space-y-6">
+      <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
 
+      <PageHeader
+        eyebrow="Schedule"
+        title="My Appointments"
+        description="Review upcoming visits, download prescriptions, and settle completed consultation bills."
+        actions={
+          <button
+            type="button"
+            onClick={() => navigate('/patient/clinics')}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-clinical text-white text-sm font-medium hover:bg-clinical-hover transition-colors"
+          >
+            <CalendarCheck className="w-4 h-4" />
+            Book appointment
+          </button>
+        }
+      />
+
+      {/* Filter Tabs */}
+      {!loading && !error && appointments.length > 0 && (
+        <div className="flex items-center gap-2 flex-wrap">
+          {FILTER_TABS.map((tab) => {
+            const isActive = activeFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveFilter(tab.id)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                  isActive
+                    ? 'bg-ink text-white border-ink'
+                    : 'bg-surface text-ink-secondary border-border hover:border-border-strong hover:text-ink'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`tabular-nums ${isActive ? 'text-white/75' : 'text-ink-muted'}`}
+                >
+                  {counts[tab.id]}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Content */}
+      {loading ? (
+        <div className="space-y-4">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="bg-surface border border-border rounded-xl p-5 animate-pulse space-y-4"
+            >
+              <div className="flex items-start justify-between">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-11 h-11 bg-mist rounded-full" />
+                  <div className="space-y-2">
+                    <div className="h-4 bg-mist rounded w-40" />
+                    <div className="h-3 bg-mist rounded w-28" />
+                  </div>
+                </div>
+                <div className="h-6 bg-mist rounded-full w-20" />
+              </div>
+              <div className="h-4 bg-mist rounded w-48" />
+            </div>
+          ))}
+        </div>
+      ) : error ? (
+        <div className="bg-surface border border-[#ecc9c6] rounded-xl p-8 text-center">
+          <div className="w-12 h-12 rounded-xl bg-[#fdf1f0] flex items-center justify-center mx-auto mb-4">
+            <AlertCircle className="w-6 h-6 text-[#9b2c2c]" />
+          </div>
+          <h2 className="text-base font-semibold text-ink">Unable to load appointments</h2>
+          <p className="text-sm text-ink-muted mt-1">{error}</p>
+          <button
+            type="button"
+            onClick={fetchAll}
+            className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-clinical text-white text-sm font-medium hover:bg-clinical-hover transition-colors"
+          >
+            <RefreshCw className="w-4 h-4" />
+            Retry
+          </button>
+        </div>
+      ) : appointments.length === 0 ? (
+        <EmptyState
+          icon={CalendarCheck}
+          title="No appointments yet"
+          description="Browse approved clinics to book your first consultation slot."
+          action={
+            <button
+              type="button"
+              onClick={() => navigate('/patient/clinics')}
+              className="px-5 py-2.5 rounded-lg bg-clinical text-white text-sm font-medium hover:bg-clinical-hover transition-colors"
+            >
+              Browse clinics
+            </button>
+          }
+        />
+      ) : visibleAppointments.length === 0 ? (
+        <EmptyState
+          icon={CalendarCheck}
+          title={`No ${activeFilter.toLowerCase()} appointments`}
+          description="Try switching the filter above to see your other visits."
+        />
+      ) : (
+        <div className="space-y-4">
+          {visibleAppointments.map((appointment) => {
+            const invoice = invoices.find(
+              (item) =>
+                item.appointment === appointment._id ||
+                item.appointment?._id === appointment._id
+            );
+            const isPaying = payingInvoiceId === invoice?._id;
+            const isPaid = invoice && (invoice.status === 'PAID' || invoice.amountDue <= 0);
+
+            return (
+              <article
+                key={appointment._id}
+                className="bg-surface border border-border rounded-xl p-5 transition-all duration-200 hover:border-border-strong hover:shadow-card"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <div className="w-11 h-11 rounded-full bg-blue-wash border border-clinical-soft flex items-center justify-center shrink-0">
+                      <User className="w-5 h-5 text-clinical" strokeWidth={1.7} />
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="text-[0.975rem] font-semibold text-ink truncate">
+                        Dr. {appointment.doctor?.user?.name || 'Unknown Doctor'}
+                      </h2>
+                      <p className="text-sm text-ink-secondary flex items-center gap-1.5 mt-0.5 truncate">
+                        <Building2 className="w-3.5 h-3.5 text-ink-muted shrink-0" />
+                        <span className="truncate">
+                          {appointment.clinic?.name || 'Unknown Clinic'}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+
+                  <StatusPill tone={getStatusTone(appointment.status)} className="self-start">
+                    {appointment.status.charAt(0) + appointment.status.slice(1).toLowerCase()}
+                  </StatusPill>
+                </div>
+
+                {/* Date & Time */}
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-2 mt-4 pt-4 border-t border-border/80 text-sm text-ink-secondary tabular-nums">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Calendar className="w-4 h-4 text-ink-muted" />
+                    {formatDate(appointment.date)}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 text-ink-muted" />
+                    {appointment.time}
+                  </span>
+                </div>
+
+                {/* Completed Appointment Actions */}
+                {appointment.status === 'COMPLETED' && (
+                  <div className="mt-4 pt-4 border-t border-border/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
-                        <div className="h-5 bg-gray-200 rounded w-40 mb-2"></div>
-                        <div className="h-4 bg-gray-200 rounded w-32"></div>
+                      {appointment.prescriptionUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => window.open(appointment.prescriptionUrl, '_blank')}
+                          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-sage-wash border border-sage-soft text-sage text-sm font-medium hover:bg-[#e1eeea] transition-colors"
+                        >
+                          <Download className="w-4 h-4" />
+                          Download Prescription
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-canvas border border-border text-ink-muted text-xs font-medium">
+                          <FileText className="w-3.5 h-3.5" />
+                          Prescription not available yet
+                        </span>
+                      )}
                     </div>
-                </div>
 
-                <div className="h-6 bg-gray-200 rounded w-20"></div>
-            </div>
+                    {invoice && (
+                      <div className="flex flex-wrap items-center gap-3 sm:justify-end">
+                        <div className="text-sm text-ink-secondary">
+                          <span className="text-ink-muted">Consultation bill:</span>{' '}
+                          <span className="font-semibold text-ink tabular-nums">
+                            ₹{(invoice.totalAmount / 100).toFixed(2)}
+                          </span>
+                        </div>
 
-            <div className="flex gap-4">
-                <div className="h-4 bg-gray-200 rounded w-32"></div>
-                <div className="h-4 bg-gray-200 rounded w-20"></div>
-            </div>
-        </div>
-    );
-
-    const handlePayment = async (invoice) => {
-        if (!invoice?._id) {
-            return;
-        }
-
-        try {
-            const idempotencyKey = crypto.randomUUID();
-
-            const response = await initiatePayment(
-                invoice._id,
-                idempotencyKey
+                        {isPaid ? (
+                          <StatusPill tone="sage">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Paid
+                          </StatusPill>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isPaying}
+                            onClick={() => handlePayment(invoice)}
+                            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-clinical text-white text-sm font-medium hover:bg-clinical-hover transition-colors disabled:opacity-55 disabled:cursor-not-allowed"
+                          >
+                            {isPaying ? (
+                              <>
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                                Opening checkout...
+                              </>
+                            ) : (
+                              <>
+                                <CreditCard className="w-4 h-4" />
+                                Pay Now
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </article>
             );
-
-            const payment = response.payment;
-
-            if (!payment?.providerOrderId) {
-                throw new Error('Payment order was not created');
-            }
-
-            if (!window.Razorpay) {
-                throw new Error('Razorpay Checkout failed to load');
-            }
-
-            const options = {
-                key: import.meta.env.VITE_RAZORPAY_KEY_ID,
-
-                amount: payment.amount,
-
-                currency: payment.currency,
-
-                name: 'MediConnect',
-
-                description: 'Medical Consultation Payment',
-
-                order_id: payment.providerOrderId,
-
-                handler: async function (razorpayResponse) {
-                    try {
-                        await verifyPayment({
-                            paymentId: payment._id,
-                            razorpayOrderId:
-                                razorpayResponse.razorpay_order_id,
-                            razorpayPaymentId:
-                                razorpayResponse.razorpay_payment_id,
-                            razorpaySignature:
-                                razorpayResponse.razorpay_signature,
-                        });
-
-                        alert('Payment successful');
-
-                        window.location.reload();
-                    } catch (error) {
-                        console.error(
-                            'Payment verification failed:',
-                            error.response?.data?.message ||
-                                error.message
-                        );
-
-                        alert(
-                            'Payment verification failed. Please contact support.'
-                        );
-                    }
-                },
-
-                theme: {
-                    color: '#2563eb',
-                },
-            };
-
-            const razorpay = new window.Razorpay(options);
-
-            razorpay.open();
-        } catch (err) {
-            console.error(
-                'Failed to initiate payment:',
-                err.response?.data?.message || err.message
-            );
-        }
-    };
-
-    return (
-        <div className="space-y-6">
-            {/* Page Header */}
-            <div className="bg-white rounded-xl p-6 border border-gray-200 shadow-sm">
-                <h1 className="text-2xl font-bold text-gray-800">
-                    My Appointments
-                </h1>
-
-                <p className="text-gray-600 mt-1">
-                    View and manage your upcoming and past appointments
-                </p>
-            </div>
-
-            {/* Appointments List */}
-            {loading ? (
-                <div className="space-y-4">
-                    {[1, 2, 3].map((i) => (
-                        <SkeletonCard key={i} />
-                    ))}
-                </div>
-            ) : error ? (
-                <div className="bg-white rounded-xl p-8 border border-gray-200 shadow-sm text-center">
-                    <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center mx-auto mb-4">
-                        <AlertCircle className="w-8 h-8 text-red-400" />
-                    </div>
-
-                    <p className="text-gray-800 font-medium">
-                        Something went wrong
-                    </p>
-
-                    <p className="text-gray-500 text-sm mt-1">
-                        {error}
-                    </p>
-                </div>
-            ) : appointments.length === 0 ? (
-                <div className="bg-white rounded-xl p-8 border border-gray-200 shadow-sm text-center">
-                    <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                        <CalendarCheck className="w-8 h-8 text-gray-400" />
-                    </div>
-
-                    <p className="text-gray-800 font-medium">
-                        You have no appointments yet
-                    </p>
-
-                    <p className="text-gray-500 text-sm mt-1">
-                        Book an appointment with a doctor to get started
-                    </p>
-
-                    <button
-                        onClick={() => navigate('/patient/clinics')}
-                        className="mt-4 px-6 py-2.5 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors"
-                    >
-                        Book an Appointment
-                    </button>
-                </div>
-            ) : (
-                <div className="space-y-4">
-                    {appointments.map((appointment) => {
-                        const invoice = invoices.find(
-                            (item) =>
-                                item.appointment === appointment._id ||
-                                item.appointment?._id === appointment._id
-                        );
-
-                        return (
-                            <div
-                                key={appointment._id}
-                                className="bg-white rounded-xl p-5 border border-gray-200 shadow-sm hover:shadow-md transition-shadow"
-                            >
-                                {/* Doctor Info + Status */}
-                                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-                                    <div className="flex items-start gap-4">
-                                        <div className="w-12 h-12 bg-blue-50 rounded-full flex items-center justify-center shrink-0">
-                                            <User className="w-6 h-6 text-blue-600" />
-                                        </div>
-
-                                        <div>
-                                            <h3 className="font-semibold text-gray-800">
-                                                Dr.{' '}
-                                                {appointment.doctor?.user?.name ||
-                                                    'Unknown Doctor'}
-                                            </h3>
-
-                                            <div className="flex items-center gap-2 text-sm text-gray-500 mt-1">
-                                                <Building2 className="w-4 h-4" />
-
-                                                <span>
-                                                    {appointment.clinic?.name ||
-                                                        'Unknown Clinic'}
-                                                </span>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <span
-                                        className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium border ${getStatusBadge(
-                                            appointment.status
-                                        )}`}
-                                    >
-                                        {appointment.status}
-                                    </span>
-                                </div>
-
-                                {/* Date and Time */}
-                                <div className="flex flex-wrap gap-4 mt-4 pt-4 border-t border-gray-100">
-                                    <div className="flex items-center gap-2 text-sm text-gray-600">
-                                        <Calendar className="w-4 h-4 text-gray-400" />
-
-                                        <span>
-                                            {formatDate(appointment.date)}
-                                        </span>
-                                    </div>
-
-                                    <div className="flex items-center gap-2 text-sm text-gray-600">
-                                        <Clock className="w-4 h-4 text-gray-400" />
-
-                                        <span>{appointment.time}</span>
-                                    </div>
-                                </div>
-
-                                {/* Completed Appointment Actions */}
-                                {appointment.status === 'COMPLETED' && (
-                                    <div className="mt-4 pt-4 border-t border-gray-100">
-                                        <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-                                            {/* Prescription */}
-                                            <div className="w-full sm:w-auto">
-                                                {appointment.prescriptionUrl ? (
-                                                    <button
-                                                        onClick={() =>
-                                                            window.open(
-                                                                appointment.prescriptionUrl,
-                                                                '_blank'
-                                                            )
-                                                        }
-                                                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 bg-emerald-50 text-emerald-700 text-sm font-medium rounded-lg hover:bg-emerald-100 transition-colors border border-emerald-200"
-                                                    >
-                                                        <Download className="w-4 h-4" />
-                                                        Download Prescription
-                                                    </button>
-                                                ) : (
-                                                    <div className="w-full sm:w-auto inline-flex items-center gap-2 px-4 py-2 bg-gray-50 text-gray-500 text-sm font-medium rounded-lg border border-gray-200">
-                                                        <FileText className="w-4 h-4" />
-                                                        Prescription not available yet
-                                                    </div>
-                                                )}
-                                            </div>
-
-                                            {/* Invoice */}
-                                            {invoice && (
-                                                <div className="w-full sm:w-auto flex flex-col sm:flex-row items-center gap-3">
-                                                    <div className="text-sm text-gray-600">
-                                                        <span className="text-gray-500">
-                                                            Consultation Bill:
-                                                        </span>{' '}
-
-                                                        <span className="font-semibold text-gray-800">
-                                                            ₹
-                                                            {(
-                                                                invoice.totalAmount /
-                                                                100
-                                                            ).toFixed(2)}
-                                                        </span>
-                                                    </div>
-
-                                                    {/* Payment will be implemented later */}
-                                                    {invoice.status === 'PAID' || invoice.amountDue <= 0 ? (
-                                                        <div className="text-center">
-                                                            <div className="text-green-600 font-semibold">
-                                                                Payment Completed
-                                                            </div>
-                                                            <div className="text-sm text-gray-500 mt-1">
-                                                                Consultation bill paid successfully
-                                                            </div>
-                                                        </div>
-                                                    ) : (
-                                                        <button
-                                                            onClick={() => handlePayment(invoice)}
-                                                            className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors"
-                                                        >
-                                                            Pay Now
-                                                        </button>
-                                                    )}
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        );
-                    })}
-                </div>
-            )}
+          })}
         </div>
-    );
+      )}
+    </div>
+  );
 }
 
 export default MyAppointments;

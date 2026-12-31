@@ -1,95 +1,218 @@
+import { useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, Building2 } from 'lucide-react';
+import { ArrowRight, Check, Clock, Monitor, Users } from 'lucide-react';
+import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion';
+import { REVEAL_VARIANTS, VIEWPORT_ONCE } from './motionConfig';
+
+const CLINIC_BENEFITS = [
+  'Real-time token queue with a dedicated waiting-room TV display',
+  'Doctor schedule, availability, and appointment slot management',
+  'Structured consultation notes and printable digital prescriptions',
+  'Clinic approval and role-separated access for patients, doctors, and admins',
+];
+
+const QUEUE_ROWS = [
+  {
+    token: '24',
+    visitType: 'General consultation',
+    time: 'Started 10:42',
+    status: 'In consultation',
+    tone: 'sage',
+  },
+  {
+    token: '25',
+    visitType: 'Follow-up visit',
+    time: 'Est. ~8 min',
+    status: 'Checked in',
+    tone: 'clinical',
+  },
+  {
+    token: '26',
+    visitType: 'Walk-in token',
+    time: 'Est. ~16 min',
+    status: 'Upcoming',
+    tone: 'neutral',
+  },
+  {
+    token: '27',
+    visitType: 'Scheduled slot',
+    time: '11:30 AM',
+    status: 'Confirmed',
+    tone: 'neutral',
+  },
+];
+
+const STATUS_STYLES = {
+  sage: 'bg-sage-wash text-sage border-sage-soft',
+  clinical: 'bg-blue-wash text-clinical border-clinical-soft',
+  neutral: 'bg-canvas text-ink-secondary border-border',
+};
 
 const ClinicsSection = () => {
-    return (
-        <section id="for-clinics" className="py-24 bg-white overflow-hidden">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div className="grid lg:grid-cols-2 gap-16 items-center">
+  const shouldReduceMotion = useReducedMotion();
+  const previewRef = useRef(null);
 
-                    {/* Left: Content */}
-                    <div>
-                        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-sm font-semibold tracking-wide mb-8 border border-indigo-100">
-                            <Building2 className="w-4 h-4" /> For Healthcare Providers
-                        </div>
+  const { scrollYProgress } = useScroll({
+    target: previewRef,
+    offset: ['start end', 'end start'],
+  });
+  const cardDriftY = useTransform(scrollYProgress, [0, 1], shouldReduceMotion ? [0, 0] : [12, -12]);
 
-                        <h2 className="text-4xl lg:text-5xl font-black text-slate-900 leading-tight mb-6">
-                            Streamline your clinic. <br />
-                            <span className="text-blue-600">Delight your patients.</span>
-                        </h2>
+  return (
+    <section id="for-clinics" className="py-20 lg:py-28 bg-mist border-y border-border scroll-mt-20">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-10">
+        <div className="grid lg:grid-cols-12 gap-12 lg:gap-16 items-center">
+          {/* Left Column: Copy */}
+          <motion.div
+            variants={REVEAL_VARIANTS}
+            initial="hidden"
+            whileInView="visible"
+            viewport={VIEWPORT_ONCE}
+            className="lg:col-span-5"
+          >
+            <p className="text-xs font-semibold uppercase tracking-[0.09em] text-sage mb-3">
+              For clinics &amp; doctors
+            </p>
+            <h2 className="font-serif font-medium text-ink text-[1.875rem] sm:text-[2.25rem] lg:text-[2.5rem] leading-[1.15] tracking-[-0.02em] mb-5">
+              Steadier schedules.{' '}
+              <span className="text-sage italic font-normal">Quieter waiting rooms.</span>
+            </h2>
+            <p className="text-[0.975rem] text-ink-secondary leading-[1.68] mb-8">
+              Coordinate daily appointments, walk-in token queues, and patient records from a
+              single workspace designed to reduce front-desk back-and-forth.
+            </p>
 
-                        <p className="text-lg text-slate-600 mb-10 leading-relaxed">
-                            Upgrade your waiting room experience. Our platform gives you full control over your appointment schedules, live token queues, and patient health records.
-                        </p>
+            <ul className="space-y-3.5 mb-9">
+              {CLINIC_BENEFITS.map((benefit) => (
+                <li key={benefit} className="flex items-start gap-3">
+                  <span className="w-5 h-5 rounded-full bg-sage-wash border border-sage-soft flex items-center justify-center shrink-0 mt-0.5">
+                    <Check className="w-3 h-3 text-sage" strokeWidth={2.4} />
+                  </span>
+                  <span className="text-[0.9375rem] text-ink leading-relaxed">{benefit}</span>
+                </li>
+              ))}
+            </ul>
 
-                        <div className="space-y-4 mb-10">
-                            {[
-                                "Real-time queue management & TV Display Mode",
-                                "Comprehensive Doctor Dashboard & Analytics",
-                                "Complete Digital Transformation of medical records",
-                                "Reduce patient no-shows and waiting room congestion"
-                            ].map((item, i) => (
-                                <div key={i} className="flex items-start gap-3">
-                                    <CheckCircle2 className="w-6 h-6 text-emerald-500 shrink-0 mt-0.5" />
-                                    <p className="text-slate-700 font-medium">{item}</p>
-                                </div>
-                            ))}
-                        </div>
-
-                        <Link to="/register" className="inline-block px-8 py-4 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 hover:shadow-xl hover:shadow-slate-900/20 transition-all">
-                            Register Your Clinic Today
-                        </Link>
-                    </div>
-
-                    {/* Right: Modern Dashboard Mockup */}
-                    <div className="relative">
-                        <div className="absolute inset-0 bg-blue-600/5 rotate-3 rounded-3xl z-0"></div>
-                        <div className="absolute inset-0 bg-indigo-600/5 -rotate-3 rounded-3xl z-0 transform scale-105"></div>
-                        <div className="relative z-10 bg-white border border-slate-100 rounded-2xl shadow-2xl p-6">
-                            {/* Fake App Header */}
-                            <div className="flex items-center justify-between mb-8 pb-4 border-b border-slate-100">
-                                <div className="w-32 h-4 bg-slate-200 rounded-md"></div>
-                                <div className="flex gap-2">
-                                    <div className="w-8 h-8 rounded-full bg-blue-100"></div>
-                                </div>
-                            </div>
-
-                            {/* Fake Dashboard Grid */}
-                            <div className="grid grid-cols-2 gap-4 mb-6">
-                                <div className="bg-blue-50 p-4 rounded-xl border border-blue-100">
-                                    <div className="w-8 h-8 bg-blue-200 rounded-lg mb-4"></div>
-                                    <div className="w-16 h-4 bg-blue-200 rounded mb-2"></div>
-                                    <div className="w-24 h-6 bg-blue-600 rounded"></div>
-                                </div>
-                                <div className="bg-indigo-50 p-4 rounded-xl border border-indigo-100">
-                                    <div className="w-8 h-8 bg-indigo-200 rounded-lg mb-4"></div>
-                                    <div className="w-20 h-4 bg-indigo-200 rounded mb-2"></div>
-                                    <div className="w-16 h-6 bg-indigo-600 rounded"></div>
-                                </div>
-                            </div>
-
-                            {/* Fake List */}
-                            <div className="space-y-3">
-                                {[1, 2, 3].map((i) => (
-                                    <div key={i} className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-100">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-10 h-10 rounded-full bg-slate-200"></div>
-                                            <div>
-                                                <div className="w-24 h-3 bg-slate-300 rounded mb-2"></div>
-                                                <div className="w-16 h-2 bg-slate-200 rounded"></div>
-                                            </div>
-                                        </div>
-                                        <div className="w-16 h-6 rounded-full bg-emerald-100"></div>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    </div>
-
-                </div>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+              <Link
+                to="/register"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg bg-ink text-white text-sm font-semibold hover:bg-[#193344] transition-colors group focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/30"
+              >
+                Register a clinic account
+                <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
+              </Link>
+              <Link
+                to="/login"
+                className="inline-flex items-center justify-center sm:justify-start gap-1.5 text-sm font-medium text-ink-secondary hover:text-ink transition-colors"
+              >
+                Doctor sign in
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
             </div>
-        </section>
-    );
+          </motion.div>
+
+          {/* Right Column: Clean Clinic Queue Workspace Preview */}
+          <motion.div
+            ref={previewRef}
+            variants={REVEAL_VARIANTS}
+            custom={0.12}
+            initial="hidden"
+            whileInView="visible"
+            viewport={VIEWPORT_ONCE}
+            className="lg:col-span-7"
+          >
+            <motion.div
+              style={{ y: cardDriftY }}
+              className="bg-surface border border-border rounded-2xl shadow-card overflow-hidden"
+            >
+              {/* Workspace Header */}
+              <div className="px-5 sm:px-6 py-4 border-b border-border flex flex-wrap items-center justify-between gap-3 bg-canvas/60">
+                <div>
+                  <h3 className="text-sm font-semibold text-ink">Today’s Queue</h3>
+                  <p className="text-xs text-ink-muted mt-0.5">
+                    Outpatient workspace preview · Morning session
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sage-wash border border-sage-soft text-[11px] font-medium text-sage">
+                  <Monitor className="w-3 h-3" strokeWidth={1.8} />
+                  TV display synced
+                </span>
+              </div>
+
+              {/* Compact Summary Strip */}
+              <div className="grid grid-cols-3 divide-x divide-border border-b border-border bg-surface">
+                <div className="px-4 sm:px-6 py-4">
+                  <div className="flex items-center gap-1.5 text-xs text-ink-muted mb-1">
+                    <Users className="w-3.5 h-3.5" strokeWidth={1.6} />
+                    <span>Waiting</span>
+                  </div>
+                  <p className="text-2xl font-semibold text-ink tabular-nums leading-none">6</p>
+                </div>
+                <div className="px-4 sm:px-6 py-4">
+                  <div className="flex items-center gap-1.5 text-xs text-ink-muted mb-1">
+                    <Check className="w-3.5 h-3.5 text-sage" strokeWidth={2} />
+                    <span>Completed</span>
+                  </div>
+                  <p className="text-2xl font-semibold text-ink tabular-nums leading-none">14</p>
+                </div>
+                <div className="px-4 sm:px-6 py-4">
+                  <div className="flex items-center gap-1.5 text-xs text-ink-muted mb-1">
+                    <Clock className="w-3.5 h-3.5" strokeWidth={1.6} />
+                    <span>Avg. wait</span>
+                  </div>
+                  <p className="text-2xl font-semibold text-ink tabular-nums leading-none">
+                    11<span className="text-sm font-medium text-ink-muted ml-0.5">m</span>
+                  </p>
+                </div>
+              </div>
+
+              {/* Privacy-First Queue Rows */}
+              <div className="divide-y divide-border/80">
+                {QUEUE_ROWS.map((row) => (
+                  <div
+                    key={row.token}
+                    className={`px-5 sm:px-6 py-3.5 flex items-center justify-between gap-4 ${
+                      row.tone === 'sage' ? 'bg-sage-wash/35' : 'bg-surface'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <span
+                        className={`w-10 h-10 rounded-lg border flex items-center justify-center text-sm font-semibold tabular-nums shrink-0 ${
+                          row.tone === 'sage'
+                            ? 'bg-sage-wash border-sage-soft text-sage'
+                            : 'bg-canvas border-border text-ink'
+                        }`}
+                      >
+                        #{row.token}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-ink truncate">{row.visitType}</p>
+                        <p className="text-xs text-ink-muted tabular-nums">{row.time}</p>
+                      </div>
+                    </div>
+
+                    <span
+                      className={`inline-flex items-center px-2.5 py-1 rounded-full border text-[11px] font-medium shrink-0 ${STATUS_STYLES[row.tone]}`}
+                    >
+                      {row.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Quiet Footer Note */}
+              <div className="px-5 sm:px-6 py-3 bg-canvas border-t border-border flex items-center justify-between gap-2 text-xs text-ink-muted">
+                <span>Public lobby TV route mirrors token updates automatically.</span>
+                <span className="hidden sm:inline font-medium text-ink-secondary">
+                  Sample data
+                </span>
+              </div>
+            </motion.div>
+          </motion.div>
+        </div>
+      </div>
+    </section>
+  );
 };
 
 export default ClinicsSection;

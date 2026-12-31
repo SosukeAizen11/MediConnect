@@ -1,187 +1,230 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getMyToken } from '../../api/token.api';
 import {
-    Ticket,
-    Building2,
-    Clock,
-    Users,
-    Loader2,
-    ArrowLeft,
-    RefreshCw,
-    Info,
+  Ticket,
+  Building2,
+  Clock,
+  Users,
+  Loader2,
+  ArrowLeft,
+  RefreshCw,
+  Info,
+  AlertCircle,
+  MapPin,
 } from 'lucide-react';
+import { getMyToken } from '../../api/token.api';
+import { EmptyState, PageHeader, StatusPill } from '../../components/patient/PatientUI';
 
 function MyToken() {
-    const navigate = useNavigate();
-    const [tokenData, setTokenData] = useState(null);
-    const [loading, setLoading] = useState(true);
-    const [refreshing, setRefreshing] = useState(false);
+  const navigate = useNavigate();
+  const [tokenData, setTokenData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+  const [lastUpdated, setLastUpdated] = useState(null);
 
-    const fetchTokenStatus = async (isRefresh = false) => {
-        if (isRefresh) setRefreshing(true);
-        else setLoading(true);
+  const fetchTokenStatus = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
+    setError('');
 
-        try {
-            const response = await getMyToken();
-            setTokenData(response);
-        } catch (err) {
-            console.error('Failed to fetch token status:', err);
-        } finally {
-            setLoading(false);
-            setRefreshing(false);
-        }
-    };
-
-    useEffect(() => {
-        fetchTokenStatus();
-    }, []);
-
-    if (loading) {
-        return (
-            <div className="flex items-center justify-center h-64">
-                <Loader2 className="w-8 h-8 text-orange-600 animate-spin" />
-            </div>
-        );
+    try {
+      const response = await getMyToken();
+      setTokenData(response);
+      setLastUpdated(new Date());
+    } catch (err) {
+      setError(err.response?.data?.message || 'Unable to load your live token status.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
     }
+  }, []);
 
+  useEffect(() => {
+    fetchTokenStatus(false);
+
+    // Calm automatic polling while tab is visible
+    const interval = setInterval(() => {
+      if (!document.hidden) {
+        fetchTokenStatus(true);
+      }
+    }, 20000);
+
+    return () => clearInterval(interval);
+  }, [fetchTokenStatus]);
+
+  const updatedLabel = lastUpdated
+    ? `Updated ${lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+    : '';
+
+  if (loading) {
     return (
-        <div className="space-y-6">
-            {/* Page Header */}
-            <div className="bg-white rounded-xl p-6 border border-gray-200 shadow-sm">
-                <button
-                    onClick={() => navigate('/patient/dashboard')}
-                    className="flex items-center gap-2 text-sm text-gray-600 hover:text-gray-900 font-medium mb-3"
-                >
-                    <ArrowLeft className="w-4 h-4" />
-                    Back to Dashboard
-                </button>
-                <div className="flex items-center justify-between">
-                    <div>
-                        <h1 className="text-2xl font-bold text-gray-800">My Token Status</h1>
-                        <p className="text-gray-600 mt-1">
-                            Track your position in the queue
-                        </p>
-                    </div>
-                    <button
-                        onClick={() => fetchTokenStatus(true)}
-                        disabled={refreshing}
-                        className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-orange-600 bg-orange-50 rounded-lg hover:bg-orange-100 transition-colors disabled:opacity-50"
-                    >
-                        <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-                        Refresh
-                    </button>
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="w-7 h-7 text-clinical animate-spin" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-3xl space-y-6">
+      <PageHeader
+        leading={
+          <button
+            type="button"
+            onClick={() => navigate('/patient/dashboard')}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-secondary hover:text-ink transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to dashboard
+          </button>
+        }
+        eyebrow="Live queue"
+        title="My Token Status"
+        description="Checks automatically every 20 seconds while this page is open."
+        actions={
+          <div className="flex items-center gap-3">
+            {updatedLabel && (
+              <span className="text-xs text-ink-muted tabular-nums hidden sm:inline">
+                {updatedLabel}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => fetchTokenStatus(true)}
+              disabled={refreshing}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-border-strong bg-surface text-xs font-semibold text-ink hover:bg-mist transition-colors disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+          </div>
+        }
+      />
+
+      {error ? (
+        <div className="bg-surface border border-[#ecc9c6] rounded-2xl p-8 text-center">
+          <div className="w-12 h-12 rounded-xl bg-[#fdf1f0] flex items-center justify-center mx-auto mb-4">
+            <AlertCircle className="w-6 h-6 text-[#9b2c2c]" />
+          </div>
+          <h2 className="text-base font-semibold text-ink">Unable to check token status</h2>
+          <p className="text-sm text-ink-muted mt-1">{error}</p>
+          <button
+            type="button"
+            onClick={() => fetchTokenStatus(true)}
+            className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-clinical text-white text-sm font-medium hover:bg-clinical-hover transition-colors"
+          >
+            <RefreshCw className="w-4 h-4" />
+            Try again
+          </button>
+        </div>
+      ) : tokenData?.hasActiveToken ? (
+        <>
+          <div className="bg-surface border border-border rounded-2xl overflow-hidden shadow-card">
+            {/* Clinic Header */}
+            <div className="px-5 sm:px-6 py-4 border-b border-border bg-canvas/60 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-sage-wash border border-sage-soft flex items-center justify-center shrink-0">
+                  <Building2 className="w-5 h-5 text-sage" strokeWidth={1.7} />
                 </div>
+                <div>
+                  <h2 className="text-sm font-semibold text-ink">{tokenData.data.clinicName}</h2>
+                  {tokenData.data.clinicAddress && (
+                    <p className="text-xs text-ink-muted flex items-center gap-1 mt-0.5">
+                      <MapPin className="w-3 h-3 shrink-0" />
+                      <span>{tokenData.data.clinicAddress}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <StatusPill tone={tokenData.data.status === 'CALLED' ? 'sage' : 'clinical'}>
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    tokenData.data.status === 'CALLED' ? 'bg-sage' : 'bg-clinical'
+                  }`}
+                />
+                {tokenData.data.status === 'CALLED'
+                  ? 'Your turn — proceed to counter'
+                  : 'Waiting in queue'}
+              </StatusPill>
             </div>
 
-            {tokenData?.hasActiveToken ? (
-                <>
-                    {/* Token Card */}
-                    <div className="bg-linear-to-br from-orange-50 to-amber-50 rounded-xl p-6 border border-orange-200 shadow-sm">
-                        {/* Clinic Info */}
-                        <div className="flex items-center gap-3 mb-6">
-                            <div className="w-12 h-12 bg-orange-100 rounded-xl flex items-center justify-center">
-                                <Building2 className="w-6 h-6 text-orange-600" />
-                            </div>
-                            <div>
-                                <h2 className="font-semibold text-gray-800">
-                                    {tokenData.data.clinicName}
-                                </h2>
-                                <p className="text-sm text-gray-500">
-                                    {tokenData.data.clinicAddress}
-                                </p>
-                            </div>
-                        </div>
-
-                        {/* Token Display */}
-                        <div className="grid grid-cols-2 gap-4 mb-6">
-                            <div className="bg-white rounded-xl p-6 border border-orange-200 text-center">
-                                <p className="text-sm text-gray-500 mb-2">Your Token</p>
-                                <div className="flex items-center justify-center gap-2">
-                                    <Ticket className="w-8 h-8 text-orange-600" />
-                                    <span className="text-5xl font-bold text-orange-600">
-                                        #{tokenData.data.tokenNumber}
-                                    </span>
-                                </div>
-                            </div>
-                            <div className="bg-white rounded-xl p-6 border border-orange-200 text-center">
-                                <p className="text-sm text-gray-500 mb-2">Current Token</p>
-                                <div className="flex items-center justify-center">
-                                    <span className="text-5xl font-bold text-gray-800">
-                                        #{tokenData.data.currentToken || '-'}
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Status Badge */}
-                        <div className="flex justify-center mb-6">
-                            <span
-                                className={`px-6 py-2 rounded-full text-sm font-semibold ${tokenData.data.status === 'CALLED'
-                                    ? 'bg-green-100 text-green-700 animate-pulse'
-                                    : 'bg-orange-100 text-orange-700'
-                                    }`}
-                            >
-                                {tokenData.data.status === 'CALLED'
-                                    ? '🎉 Your Turn! Please proceed to the counter'
-                                    : '⏳ Waiting in Queue'}
-                            </span>
-                        </div>
-
-                        {/* Queue Info */}
-                        <div className="grid grid-cols-2 gap-4">
-                            <div className="bg-white rounded-lg p-4 border border-orange-200 flex items-center gap-3">
-                                <Users className="w-5 h-5 text-orange-600" />
-                                <div>
-                                    <p className="text-sm text-gray-500">Patients Ahead</p>
-                                    <p className="font-semibold text-gray-800">
-                                        {tokenData.data.tokensAhead}
-                                    </p>
-                                </div>
-                            </div>
-                            <div className="bg-white rounded-lg p-4 border border-orange-200 flex items-center gap-3">
-                                <Clock className="w-5 h-5 text-orange-600" />
-                                <div>
-                                    <p className="text-sm text-gray-500">Estimated Wait</p>
-                                    <p className="font-semibold text-gray-800">
-                                        {tokenData.data.estimatedWait}
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Info Note */}
-                    <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-start gap-3">
-                        <Info className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
-                        <p className="text-sm text-blue-700">
-                            You'll be notified when your turn approaches. Please stay nearby and be ready
-                            when your token number is called.
-                        </p>
-                    </div>
-                </>
-            ) : (
-                /* Empty State */
-                <div className="bg-white rounded-xl p-8 border border-gray-200 shadow-sm text-center">
-                    <div className="w-20 h-20 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                        <Ticket className="w-10 h-10 text-gray-400" />
-                    </div>
-                    <h2 className="text-xl font-semibold text-gray-800 mb-2">
-                        No Active Token
-                    </h2>
-                    <p className="text-gray-600 mb-6">
-                        You are not currently in any token queue. Visit a token-based clinic to join a queue.
-                    </p>
-                    <button
-                        onClick={() => navigate('/patient/clinics')}
-                        className="px-6 py-3 bg-orange-600 text-white font-medium rounded-lg hover:bg-orange-700 transition-colors"
-                    >
-                        Browse Clinics
-                    </button>
+            {/* Token Numbers */}
+            <div className="p-5 sm:p-6 space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="rounded-xl bg-sage-wash/55 border border-sage-soft p-6 text-center">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sage mb-2">
+                    Your token
+                  </p>
+                  <p className="text-5xl font-semibold text-ink tabular-nums tracking-[-0.03em] leading-none">
+                    #{tokenData.data.tokenNumber}
+                  </p>
                 </div>
-            )}
-        </div>
-    );
+
+                <div className="rounded-xl bg-canvas border border-border p-6 text-center">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted mb-2">
+                    Currently serving
+                  </p>
+                  <p className="text-5xl font-semibold text-ink tabular-nums tracking-[-0.03em] leading-none">
+                    #{tokenData.data.currentToken || '—'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Queue Metrics */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="rounded-xl border border-border p-4 flex items-center gap-3.5 bg-surface">
+                  <span className="w-10 h-10 rounded-lg bg-blue-wash text-clinical flex items-center justify-center shrink-0">
+                    <Users className="w-5 h-5" strokeWidth={1.7} />
+                  </span>
+                  <div>
+                    <p className="text-xs text-ink-muted">Patients ahead</p>
+                    <p className="text-lg font-semibold text-ink tabular-nums">
+                      {tokenData.data.tokensAhead}
+                    </p>
+                  </div>
+                </div>
+                <div className="rounded-xl border border-border p-4 flex items-center gap-3.5 bg-surface">
+                  <span className="w-10 h-10 rounded-lg bg-sage-wash text-sage flex items-center justify-center shrink-0">
+                    <Clock className="w-5 h-5" strokeWidth={1.7} />
+                  </span>
+                  <div>
+                    <p className="text-xs text-ink-muted">Estimated wait</p>
+                    <p className="text-lg font-semibold text-ink tabular-nums">
+                      {tokenData.data.estimatedWait}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-xl bg-blue-wash border border-clinical-soft flex items-start gap-3 text-sm text-ink-secondary">
+            <Info className="w-4 h-4 text-clinical shrink-0 mt-0.5" />
+            <p className="leading-relaxed">
+              Please plan to arrive shortly before your number is called. The waiting-room TV
+              display mirrors the same queue status shown here.
+            </p>
+          </div>
+        </>
+      ) : (
+        <EmptyState
+          icon={Ticket}
+          title="No active token right now"
+          description="You are not currently in any walk-in token queue. Browse token-based clinics to join a queue for today."
+          action={
+            <button
+              type="button"
+              onClick={() => navigate('/patient/clinics')}
+              className="px-5 py-2.5 rounded-lg bg-clinical text-white text-sm font-medium hover:bg-clinical-hover transition-colors"
+            >
+              Browse clinics
+            </button>
+          }
+        />
+      )}
+    </div>
+  );
 }
 
 export default MyToken;
